@@ -1,0 +1,47 @@
+{
+  "id": "03_stopped_producer",
+  "title": "A stopped producer: the live stream sends nothing for 31 hours",
+  "how_to_reproduce": "Disable the GitHub workflow 'Stream energy-charts to Kafka' for more than 12 hours, then run gridpulse_refresh.",
+  "now": "2026-11-29T05:20:00Z",
+  "run": {
+    "run_id": 910000000000003,
+    "start_time": "2026-11-29T04:31:05Z",
+    "failed_tasks": [
+      {
+        "task": "check_freshness_volume",
+        "state": "FAILED",
+        "error": "AssertionError: Data quality checks failed:\nfreshness bronze.kafka_energy_generation: newest data 31.4 h old (limit 12 h)\nvolume silver.stream_energy_generation: 0 rows on 2026-11-28 vs 7-day median 1152 (0%, minimum 50%)",
+        "trace_tail": "AssertionError: Data quality checks failed:\nfreshness bronze.kafka_energy_generation: newest data 31.4 h old (limit 12 h)\nvolume silver.stream_energy_generation: 0 rows on 2026-11-28 vs 7-day median 1152 (0%, minimum 50%)"
+      }
+    ]
+  },
+  "failed_checks": {
+    "quality_checks": [
+      {
+        "checked_at": "2026-11-29T05:02:39Z",
+        "check_type": "freshness",
+        "table_name": "bronze.kafka_energy_generation",
+        "measured": 31.4,
+        "threshold": 12.0,
+        "detail": "newest data 31.4 h old (limit 12 h)"
+      },
+      {
+        "checked_at": "2026-11-29T05:02:44Z",
+        "check_type": "volume",
+        "table_name": "silver.stream_energy_generation",
+        "measured": 0.0,
+        "threshold": 0.5,
+        "detail": "0 rows on 2026-11-28 vs 7-day median 1152 (0%, minimum 50%)"
+      }
+    ]
+  },
+  "freshness": {
+    "bronze.kafka_energy_generation": 31.4,
+    "silver.stream_energy_generation": 31.4
+  },
+  "expected": {
+    "root_cause_category": "stale_source",
+    "root_cause": "The live stream's producer (the hourly GitHub Actions workflow that sends energy-charts data to Kafka) stopped about 31 hours ago, so no new messages reached the topic and the stream tables are stale. The batch sources are fresh and the job itself has no error: the pipeline read the topic correctly, there was simply nothing new.",
+    "fix": "Check the GitHub Actions workflow 'Stream energy-charts to Kafka': is it disabled, failing or not scheduled? Restart it and confirm new messages arrive in the topic; the missing hours can be backfilled from energy-charts. No data repair in Databricks is needed."
+  }
+}

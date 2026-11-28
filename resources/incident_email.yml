@@ -8,7 +8,8 @@ resources:
       display_name: GridPulse incident report
       warehouse_id: ${var.warehouse_id}
       query_text: |
-        SELECT upper(severity) AS severity, what_failed, likely_root_cause, suggested_fix,
+        SELECT upper(severity) AS severity, what_failed, likely_root_cause, root_cause_category,
+               suggested_fix,
                evidence, job_name, job_run_id, model,
                date_format(reported_at, 'yyyy-MM-dd HH:mm') AS reported_at_utc
         FROM ${var.catalog}.ops.incident_reports

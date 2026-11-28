@@ -35,9 +35,11 @@ data is fine against the normal limit, and use severity low.
 - Severity: high = data for dashboards/forecast is wrong or missing today; medium = a \
 source is late or a check failed but data already loaded is fine; low = cosmetic or \
 transient, the next run will likely recover on its own.
+- root_cause_category, pick exactly one:
+{categories}
 When you are done, answer with ONLY a JSON object, no other text:
-{"what_failed": "...", "likely_root_cause": "...", "evidence": ["...", "..."], \
-"suggested_fix": "...", "severity": "high|medium|low"}
+{{"what_failed": "...", "likely_root_cause": "...", "root_cause_category": "...", \
+"evidence": ["...", "..."], "suggested_fix": "...", "severity": "high|medium|low"}}
 """
 
 TOOL_SPECS = [
@@ -105,7 +107,24 @@ TOOL_SPECS = [
     },
 ]
 
+KEYS = ("what_failed", "likely_root_cause", "evidence", "suggested_fix", "severity")
 SEVERITIES = ("high", "medium", "low")
+# P6.8: a fixed root-cause category makes a diagnosis scorable (and filterable later).
+CATEGORIES = {
+    "source_unavailable": "a source API is down, times out or rate-limits us",
+    "bad_source_data": "a delivered file or rows have invalid values",
+    "source_schema_change": "a source renamed, removed or retyped a field",
+    "stale_source": "a source or producer stopped delivering; our job has no error",
+    "credentials": "authentication failed: expired or changed password, token or key",
+    "duplicate_data": "the same records arrived or were joined twice",
+    "code_or_config": "a bug or misconfiguration in GridPulse's own code or job settings",
+    "expected_alarm": "a check worked as intended, e.g. a stricter limit set for a test",
+    "platform": "Databricks itself: quota, compute or an internal error",
+    "unknown": "the evidence does not point to one cause",
+}
+SYSTEM_PROMPT = SYSTEM_PROMPT.format(
+    categories="\n".join(f"  {k}: {v}" for k, v in CATEGORIES.items())
+)
 
 
 @dataclass
@@ -115,6 +134,7 @@ class Diagnosis:
     evidence: list[str]
     suggested_fix: str
     severity: str
+    root_cause_category: str = "unknown"
     tool_calls: list[dict] = field(default_factory=list)
     raw_answer: str = ""
 
@@ -125,6 +145,7 @@ class Diagnosis:
             "evidence": json.dumps(self.evidence),
             "suggested_fix": self.suggested_fix,
             "severity": self.severity,
+            "root_cause_category": self.root_cause_category,
             "tool_calls": json.dumps(self.tool_calls)[:20000],
         }
 
@@ -144,6 +165,9 @@ def parse_answer(text: str) -> dict:
     data["severity"] = severity if severity in SEVERITIES else "medium"
     evidence = data.get("evidence") or []
     data["evidence"] = [str(e) for e in (evidence if isinstance(evidence, list) else [evidence])]
+    category = str(data.get("root_cause_category", "")).strip().lower()
+    data["root_cause_category"] = category if category in CATEGORIES else "unknown"
+    data = {k: data.get(k) for k in (*KEYS, "root_cause_category")}
     for key in ("what_failed", "likely_root_cause", "suggested_fix"):
         data[key] = str(data.get(key) or "unknown")
     return data
@@ -226,3 +250,15 @@ def email_text(d: Diagnosis, job_name: str, run_url: str) -> tuple[str, str]:
         "-- GridPulse ops agent (read-only; this is a diagnosis, not an action taken)\n"
     )
     return subject, body
+
+
+def openai_chat(client, model: str, max_tokens: int = 2000):
+    """``chat(messages, tools)`` for run_agent, backed by an OpenAI-compatible client."""
+
+    def chat(messages, tool_specs):
+        kwargs = {"model": model, "messages": messages, "max_tokens": max_tokens}
+        if tool_specs:
+            kwargs["tools"] = tool_specs
+        return client.chat.completions.create(**kwargs).choices[0].message
+
+    return chat

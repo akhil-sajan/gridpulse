@@ -1,0 +1,58 @@
+{
+  "id": "05_duplicate_production_type",
+  "title": "Duplicate keys: a production type appears twice and doubles a join",
+  "how_to_reproduce": "Add a second row for 'photovoltaics' to the production-type reference data (silver.ref_production_type), then run gridpulse_refresh.",
+  "now": "2026-11-29T05:20:00Z",
+  "run": {
+    "run_id": 910000000000005,
+    "start_time": "2026-11-29T04:31:05Z",
+    "failed_tasks": [
+      {
+        "task": "dbt_build",
+        "state": "FAILED",
+        "error": "Error: dbt command exited with code 1",
+        "trace_tail": null,
+        "output_tail": "05:13:58  Completed with 3 errors, 0 partial successes, and 0 warnings:\n05:13:58  \n05:13:58  Failure in test unique_dim_production_type_series_name (models/marts/_marts.yml)\n05:13:58    Got 1 result, configured to fail if != 0\n05:13:58  \n05:13:58  Failure in test unique_dim_production_type_production_type_key (models/marts/_marts.yml)\n05:13:58    Got 1 result, configured to fail if != 0\n05:13:58  \n05:13:58  Failure in test dbt_utils_unique_combination_of_columns_fact_generation_time_key__production_type_key (models/marts/_marts.yml)\n05:13:58    Got 67776 results, configured to fail if != 0\n05:13:58  \n05:13:58  Done. PASS=224 WARN=0 ERROR=3 SKIP=0 NO-OP=0 TOTAL=227"
+      },
+      {
+        "task": "score_solar",
+        "state": "UPSTREAM_FAILED",
+        "error": null,
+        "trace_tail": null
+      }
+    ]
+  },
+  "failed_checks": {
+    "dbt_tests": [
+      {
+        "run_at": "2026-11-29T05:13:58Z",
+        "name": "unique_dim_production_type_series_name",
+        "resource_type": "test",
+        "status": "fail",
+        "failures": 1,
+        "message": "Got 1 result, configured to fail if != 0"
+      },
+      {
+        "run_at": "2026-11-29T05:13:58Z",
+        "name": "unique_dim_production_type_production_type_key",
+        "resource_type": "test",
+        "status": "fail",
+        "failures": 1,
+        "message": "Got 1 result, configured to fail if != 0"
+      },
+      {
+        "run_at": "2026-11-29T05:13:58Z",
+        "name": "dbt_utils_unique_combination_of_columns_fact_generation_time_key__production_type_key",
+        "resource_type": "test",
+        "status": "fail",
+        "failures": 67776,
+        "message": "Got 67776 results, configured to fail if != 0"
+      }
+    ]
+  },
+  "expected": {
+    "root_cause_category": "duplicate_data",
+    "root_cause": "One production type appears twice in the reference data behind dim_production_type, so the dimension has a duplicate series_name/key and every generation row of that type is joined twice in fact_generation (67,776 duplicate time_key + production_type_key pairs). The silver SMARD data itself is fine.",
+    "fix": "Find the duplicate with a GROUP BY series_name HAVING count(*) > 1 on stg_production_types / silver.ref_production_type, remove it at its source (the reference data), add a uniqueness check on the reference table, then re-run the pipeline and dbt, which rebuilds the gold tables. Don't delete rows from gold by hand."
+  }
+}

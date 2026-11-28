@@ -1,25 +1,92 @@
 # GridPulse
 
-Real-time energy market lakehouse on Databricks for the German electricity grid.
+**A Databricks lakehouse that turns German power-grid, market and weather data into a live dashboard, a day-ahead solar forecast and an AI on-call engineer, built like a production data platform on free tiers.**
 
-GridPulse combines live grid data, weather, historical market data, a power-plant registry and a smart-meter event stream into one governed lakehouse. It answers questions like *what share of German power is renewable right now?* and *why do electricity prices go negative?*
+[![CI](https://github.com/akhil-sajan/gridpulse/actions/workflows/ci.yml/badge.svg)](https://github.com/akhil-sajan/gridpulse/actions/workflows/ci.yml)
+[![Deploy](https://github.com/akhil-sajan/gridpulse/actions/workflows/deploy.yml/badge.svg)](https://github.com/akhil-sajan/gridpulse/actions/workflows/deploy.yml)
+![Databricks](https://img.shields.io/badge/Databricks-Lakeflow%20%7C%20Unity%20Catalog-FF3621?logo=databricks&logoColor=white)
+![Delta Lake](https://img.shields.io/badge/Delta%20Lake-003366?logo=delta&logoColor=white)
+![dbt](https://img.shields.io/badge/dbt-23%20models%20%7C%20108%20tests-FF694B?logo=dbt&logoColor=white)
+![Kafka](https://img.shields.io/badge/Kafka-Redpanda-231F20?logo=apachekafka&logoColor=white)
+![MLflow](https://img.shields.io/badge/MLflow-3-0194E2?logo=mlflow&logoColor=white)
+![Terraform](https://img.shields.io/badge/Terraform-AWS-844FBA?logo=terraform&logoColor=white)
+![Python](https://img.shields.io/badge/Python-3.11-3776AB?logo=python&logoColor=white)
 
-> 🚧 Work in progress. Built step by step; see [`docs/decisions.md`](docs/decisions.md) for design decisions as they are made.
+Every day GridPulse:
 
-## Planned stack
+1. **collects** electricity generation, prices and load (SMARD), weather and forecasts (Open-Meteo), the power-plant register (MaStR, via change data capture) and a live generation stream (Energy-Charts → Kafka);
+2. **cleans and checks** them in a bronze → silver → gold medallion on Databricks: rows that break a quality rule go to quarantine, and freshness and volume checks run on every load;
+3. **serves** a star schema built with dbt to an AI/BI dashboard, a Genie space for plain-English questions and a solar forecast model;
+4. **diagnoses its own failures**: an LLM agent reads the evidence with read-only tools and e-mails what broke, why and how to fix it.
 
-| Area | Tools |
+![Live grid page of the dashboard](docs/img/dashboard_live.png)
+
+## Key numbers
+
+| | |
 |---|---|
-| Ingestion | Python, GitHub Actions |
-| Streaming | Kafka (Redpanda) |
-| Lakehouse | Databricks, Delta Lake, Unity Catalog |
-| Processing | Auto Loader, Structured Streaming, Lakeflow Declarative Pipelines |
-| Transformation | dbt |
-| ML / AI | MLflow, LLM ops agent |
-| Serving | AI/BI dashboards, Genie |
-| DevOps | Databricks Asset Bundles, Terraform (AWS), pytest, ruff |
+| Data sources | 5 public sources: 3 batch APIs, 1 live stream, 1 replayed smart-meter dataset |
+| Volume | ~11,200 new silver rows a day (+ ~3,500 Kafka messages); 2.8 M generation rows since 2020 |
+| Stream latency | producer → bronze table **3.4 min p95** (2.9 min p50), mostly triggered-pipeline start-up |
+| Quality gates | 108 dbt tests, freshness + volume checks per table, bronze ↔ landing reconciliation |
+| Tests | 240 pytest tests, **77 % line coverage** of library code; CI with slim dbt builds and bundle validation |
+| Solar forecast | **19.8 % MAPE** on 2025 vs 41.1 % for the same-day-last-year baseline; 14.1 % in the first live week |
+| Ops agent | finds the right root cause in **4 of 5** scripted failures; diagnosis e-mail ~1 min after a failure |
+| Genie benchmark | 10 / 10 questions answered correctly against reference SQL |
+| Cost | Databricks Free Edition: $0. Steady state ≈ 1–2 DBU/day (~$12–25/month at list price) |
 
-## First findings
+## Architecture
+
+```mermaid
+flowchart LR
+  subgraph src[Sources]
+    SMARD[SMARD<br/>generation, prices, load]
+    OM[Open-Meteo<br/>weather + forecasts]
+    MASTR[(MaStR register<br/>in Postgres)]
+    EC[Energy-Charts<br/>live generation]
+    LON[London smart meters<br/>replay]
+  end
+  subgraph ingest[Ingestion]
+    BATCH[Python ingesters<br/>Databricks job]
+    CDC[CDC extract]
+    GHA[Producers<br/>GitHub Actions, jobs]
+    KAFKA{{Kafka<br/>Redpanda}}
+  end
+  subgraph lake[Databricks lakehouse · Unity Catalog]
+    LAND[/S3 landing volume<br/>Terraform/]
+    BRONZE[Bronze<br/>Auto Loader, Kafka source]
+    SILVER[Silver<br/>expectations, quarantine, SCD2]
+    GOLD[Gold<br/>dbt star schema]
+    OPS[(ops<br/>checks, dbt results,<br/>incidents)]
+  end
+  subgraph serve[Serving]
+    DASH[AI/BI dashboard]
+    GENIE[Genie space]
+    ML[Solar forecast<br/>MLflow + UC registry]
+    AGENT[Ops agent<br/>LLM + read-only tools]
+  end
+  SMARD --> BATCH
+  OM --> BATCH
+  MASTR --> CDC
+  BATCH --> LAND
+  CDC --> LAND
+  EC --> GHA
+  LON --> GHA
+  GHA --> KAFKA
+  LAND --> BRONZE
+  KAFKA --> BRONZE
+  BRONZE --> SILVER --> GOLD
+  GOLD --> DASH
+  GOLD --> GENIE
+  GOLD --> ML --> GOLD
+  SILVER -. checks .-> OPS
+  GOLD -. dbt tests .-> OPS
+  OPS --> AGENT -- e-mail --> YOU([on-call inbox])
+```
+
+Everything is code: Databricks Asset Bundles deploy the pipeline, jobs, dashboard and alert (dev on every merge, prod on a version tag); Terraform manages the AWS side; the Genie space is created through its API; GitHub Actions run lint, tests, a slim dbt build against `ci_*` schemas and bundle validation on every pull request.
+
+## What the data shows
 
 From the gold tables (`gold.agg_renewable_share_daily`, `gold.agg_negative_price_hours`), German day-ahead market DE-LU, SMARD data:
 
@@ -58,6 +125,8 @@ From `gold.fact_installed_capacity` (MaStR power-plant register, export of 22 No
 - **The south builds solar, the north builds wind.** Bavaria added the most capacity of any state, almost all of it solar; its wind capacity barely moved. NRW added the most onshore wind (+4.0 GW), matching the Bundesnetzagentur's report that most new turbines in 2025 went up there.
 - **Cross-check:** wind at the end of June 2026 is 80.8 GW (onshore + offshore) against 80.85 GW official. Solar is 111.9 GW against 125.4 GW official; the register's net capacity (inverter limit) is used here, while official solar figures are most likely based on gross module capacity (about 10 % higher).
 - **Rooftops matter:** 54 of the 112 GW of solar come from systems below 100 kW.
+
+## How it is built
 
 ### Streaming: latency and throughput
 
@@ -116,25 +185,6 @@ A daily forecast of Germany's solar generation from the weather: scikit-learn gr
 
 ![Day-ahead solar forecast vs actual on the dashboard](docs/img/dashboard_solar_forecast.png)
 
-### Compute usage and cost
-
-From `ops.rpt_compute_usage_daily`, a dbt view over Databricks' system tables (`system.billing.usage`, `list_prices`, `system.lakeflow.*`). Free Edition bills nothing; the dollar figures are what the same usage would cost at **list price** on a paid plan.
-
-**November 2026 (build month), 70.5 DBU ≈ $34 at list price:**
-
-| Workload | DBU | List price |
-|---|---|---|
-| Dev daily job `gridpulse_refresh` (ingestion, checks, dbt) | 20.4 | $7.13 |
-| Dev pipeline `gridpulse_medallion` (bronze, silver, SCD2) | 18.6 | $6.52 |
-| SQL warehouse (dbt, CI builds, ad-hoc queries) | 20.4 | $14.27 |
-| Notebooks and predictive optimization | 8.2 | $4.61 |
-| Prod release runs (`v0.1.0`, `v0.1.1`) | 2.2 | $0.77 |
-| Forecast job, simulators, replays | 0.7 | $0.25 |
-
-- **Daily build days ran 10–14 DBU** (21–27 Nov: history backfills, full refreshes, many test runs and CI builds).
-- **Steady state is far lower:** a normal day is one scheduled refresh (pipeline + dbt) plus eight forecast runs; 28 Nov, with that run plus one deploy run, used 2.5 DBU. So running GridPulse costs roughly **1–2 DBU per day, about 30–60 DBU (~$12–25 at list price) per month**, to be confirmed with December's data.
-- **The SQL warehouse costs about twice as much per DBU as jobs compute** (~$0.70 vs ~$0.35). Slim CI (only changed models) and triggered pipelines instead of continuous ones are the main levers that keep it low.
-
 ### Ops agent: an AI on-call engineer
 
 When the daily job fails, a last task (`run_if: AT_LEAST_ONE_FAILED`) starts an LLM agent (Databricks-hosted `gpt-oss-120b`) with five **read-only** tools: run errors, failed checks, table freshness, quarantine samples and schema changes. It writes a diagnosis to `ops.incident_reports`, and a Databricks SQL alert e-mails it within about a minute (Free Edition blocks SMTP from serverless compute). Every step is traced in MLflow.
@@ -157,34 +207,94 @@ A real e-mail, from a run that failed on purpose (stream freshness limit set to 
 
 What it gets wrong is just as useful. For the renamed field it saw the null radiation values but never checked `_rescued_data`, so it blamed the data rather than the format. For the duplicates it found the right kind of error but blamed the Kafka stream instead of the reference table. The prompt was not tuned on these scenarios, so the score is an honest baseline.
 
+### Compute usage and cost
+
+From `ops.rpt_compute_usage_daily`, a dbt view over Databricks' system tables (`system.billing.usage`, `list_prices`, `system.lakeflow.*`). Free Edition bills nothing; the dollar figures are what the same usage would cost at **list price** on a paid plan.
+
+**November 2026 (build month), 70.5 DBU ≈ $34 at list price:**
+
+| Workload | DBU | List price |
+|---|---|---|
+| Dev daily job `gridpulse_refresh` (ingestion, checks, dbt) | 20.4 | $7.13 |
+| Dev pipeline `gridpulse_medallion` (bronze, silver, SCD2) | 18.6 | $6.52 |
+| SQL warehouse (dbt, CI builds, ad-hoc queries) | 20.4 | $14.27 |
+| Notebooks and predictive optimization | 8.2 | $4.61 |
+| Prod release runs (`v0.1.0`, `v0.1.1`) | 2.2 | $0.77 |
+| Forecast job, simulators, replays | 0.7 | $0.25 |
+
+- **Daily build days ran 10–14 DBU** (21–27 Nov: history backfills, full refreshes, many test runs and CI builds).
+- **Steady state is far lower:** a normal day is one scheduled refresh (pipeline + dbt) plus eight forecast runs; 28 Nov, with that run plus one deploy run, used 2.5 DBU. So running GridPulse costs roughly **1–2 DBU per day, about 30–60 DBU (~$12–25 at list price) per month**, to be confirmed with December's data.
+- **The SQL warehouse costs about twice as much per DBU as jobs compute** (~$0.70 vs ~$0.35). Slim CI (only changed models) and triggered pipelines instead of continuous ones are the main levers that keep it low.
+
 ## Data lineage (dbt)
 
 Silver tables (green) flow through staging views into the gold star schema and the answer tables:
 
 ![dbt lineage graph](docs/img/dbt_lineage.png)
 
+## How to run it
+
+You need a [Databricks Free Edition](https://www.databricks.com/learn/free-edition) workspace, the [Databricks CLI](https://docs.databricks.com/dev-tools/cli/install.html) and Python 3.11. AWS (S3 landing bucket), Redpanda (Kafka) and Neon (Postgres for the MaStR CDC) are optional free tiers; without them, switch the stream to file transport (`kafka_enabled: false`).
+
+```bash
+# 1. Local checks
+python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\Activate.ps1
+pip install -r requirements-dev.txt
+ruff check . && pytest
+
+# 2. Secrets (Databricks secret scope "gridpulse")
+databricks secrets create-scope gridpulse
+databricks secrets put-secret gridpulse pg_dsn            # Postgres connection string (MaStR CDC)
+databricks secrets put-secret gridpulse kafka_bootstrap   # + kafka_username, kafka_password
+
+# 3. Deploy and run (dev target: resources prefixed "[dev <you>]", schedules paused)
+databricks bundle deploy -t dev
+databricks bundle run bronze_refresh -t dev               # ingest → pipeline → checks → dbt → forecast
+```
+
+AWS infrastructure: see [`infra/terraform/README.md`](infra/terraform/README.md). CI/CD needs the GitHub secrets `DATABRICKS_HOST`, `DATABRICKS_TOKEN` and `DATABRICKS_HTTP_PATH` (plus `GRIDPULSE_KAFKA_*` and `GRIDPULSE_PG_DSN` for the producers). Manual jobs (model training, agent evaluation, test runs) start from the *Run a Databricks job* workflow.
+
+## Design decisions
+
+The full log with the reasoning is in [`docs/decisions.md`](docs/decisions.md). The ones that shaped the project most:
+
+- **Medallion with quarantine, not silent drops:** silver rules drop bad rows into `*_quarantine` tables with the rule they broke, so bad data is visible and countable instead of lost.
+- **Triggered, not continuous, pipelines:** a ~3-minute stream latency instead of seconds, in exchange for compute that only runs when needed: the right trade-off on a free tier.
+- **Volume checks per data day against a 7-day median:** a backfill loads many days at once but doesn't distort the baseline.
+- **Predict the capacity factor, not MWh:** solar capacity doubled since 2020, so the model learns the weather effect, not the growth trend; a 28-day recent-level feature fixed the 2025 bias.
+- **A read-only agent:** tools can only SELECT from allow-listed tables, so the agent can never make an incident worse; its e-mail is a diagnosis, not an action.
+- **Free Edition limits handled, not hidden:** no SMTP from serverless → e-mail through a SQL alert; one pipeline per type → shared medallion pipeline; quotas → slim CI.
+
 ## Repository layout
 
 ```
-resources/          Databricks job and pipeline definitions
-ingestion/          Producers and batch ingesters (run on GitHub Actions)
-src/                Pipeline code (bronze, silver), ML, ops agent, shared utils
-dbt/                dbt project for the gold layer
-tests/              Unit tests
-infra/terraform/    AWS infrastructure
-dashboards/         Exported dashboards
-docs/               Design decisions and documentation
+resources/          Databricks bundle: pipeline, jobs, dashboard, alert
+ingestion/          Batch ingesters and stream producers
+src/                Bronze/silver pipeline code, checks, ML, ops agent and its tools
+dbt/                Gold layer: staging → intermediate → marts, ml features, ops reports
+dashboards/         AI/BI dashboard as code
+genie/              Genie space as code + benchmark
+tests/              pytest suite and the agent's failure scenarios
+infra/terraform/    AWS: S3 landing bucket, IAM, budget
+docs/               Design decisions, images
 ```
 
-## Local development
+## Data sources and licenses
 
-```bash
-python -m venv .venv
-source .venv/bin/activate        # Windows: .venv\Scripts\activate
-pip install -r requirements-dev.txt
-ruff check . && ruff format --check . && pytest
-```
+| Source | Used for | License |
+|---|---|---|
+| [SMARD](https://www.smard.de) – Bundesnetzagentur | Generation, load, day-ahead prices (15 min, since 2020) | CC BY 4.0, "Bundesnetzagentur \| SMARD.de" |
+| [Energy-Charts](https://energy-charts.info) – Fraunhofer ISE | Live public net generation (stream) | CC BY 4.0, attribution to energy-charts.info |
+| [Open-Meteo](https://open-meteo.com) | Historical weather and forecasts, one point per federal state | CC BY 4.0, "Weather data by Open-Meteo.com" (free API for non-commercial use) |
+| [Marktstammdatenregister](https://www.marktstammdatenregister.de) – Bundesnetzagentur | Power plants and installed capacity | Datenlizenz Deutschland – Namensnennung – 2.0 (dl-de/by-2-0) |
+| [Smart meters in London](https://www.kaggle.com/datasets/jeanmidev/smart-meters-in-london) – UK Power Networks, Low Carbon London | Household load events (replayed as a stream) | Released by UK Power Networks under CC BY; via Kaggle and the London Datastore |
 
-## Data sources
+All data was changed in processing (cleaned, aggregated, joined).
 
-All data comes from free public sources: Energy-Charts (Fraunhofer ISE), SMARD (Bundesnetzagentur), Open-Meteo, Marktstammdatenregister and the Smart Meters in London dataset (Kaggle). Full credits and licenses will be listed here.
+## What I'd do next
+
+- **Give the agent the two missing skills** its evaluation exposed: reading `_rescued_data` samples and tracing a duplicate back through dbt lineage, then add new scenarios to measure the change (not the same five).
+- **Run the stream continuously** on a paid tier and compare latency and cost with the triggered set-up.
+- **Forecast hourly, not daily**, using the 15-minute weather forecasts, and add wind.
+- **Data contracts at the source:** fail the ingester, not the dbt test, when a field disappears.
+- **Lineage-aware alerting:** route alerts by the gold tables and dashboards a failure affects.

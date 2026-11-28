@@ -176,6 +176,8 @@ resources:
           # read-only tools, stores a diagnosis in ops.incident_reports and e-mails it,
           # then ends with an error so the job run stays FAILED.
           run_if: AT_LEAST_ONE_FAILED
+          # It fails on purpose after reporting; a retry would send the diagnosis twice.
+          max_retries: 0
           depends_on:
             - task_key: prepare_catalog
             - task_key: ingest_smard

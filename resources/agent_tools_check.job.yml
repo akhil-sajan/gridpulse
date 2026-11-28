@@ -24,3 +24,25 @@ resources:
               - ${var.catalog}
               - "{{job.parameters.run_id}}"
 
+
+    # P6.8: scores the ops agent on the replayed failure scenarios (manual).
+    agent_eval:
+      name: gridpulse_agent_eval
+      max_concurrent_runs: 1
+      environments:
+        - environment_key: agent
+          spec:
+            environment_version: "2"
+            dependencies:
+              - mlflow>=3.1,<4
+              - openai>=1.40,<3
+              - databricks-sdk>=0.150
+      tasks:
+        - task_key: evaluate_agent
+          environment_key: agent
+          timeout_seconds: 1800
+          spark_python_task:
+            python_file: ../src/agent/run_evaluation.py
+            parameters:
+              - ${workspace.file_path}
+              - ${var.catalog}

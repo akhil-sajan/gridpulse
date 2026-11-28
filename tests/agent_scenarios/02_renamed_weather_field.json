@@ -1,0 +1,50 @@
+{
+  "id": "02_renamed_weather_field",
+  "title": "A source renames a field: Open-Meteo radiation arrives under a new name",
+  "how_to_reproduce": "Land Open-Meteo forecast files in which the field shortwave_radiation is renamed to shortwave_radiation_wm2, then run gridpulse_refresh.",
+  "now": "2026-11-29T05:20:00Z",
+  "run": {
+    "run_id": 910000000000002,
+    "start_time": "2026-11-29T04:31:05Z",
+    "failed_tasks": [
+      {
+        "task": "dbt_build",
+        "state": "FAILED",
+        "error": "Error: dbt command exited with code 1",
+        "trace_tail": null,
+        "output_tail": "05:14:20  Finished running 41 table models, 186 data tests in 0 hours 4 minutes and 12.18 seconds (252.18s).\n05:14:21  \n05:14:21  Completed with 1 error, 0 partial successes, and 0 warnings:\n05:14:21  \n05:14:21  Failure in test not_null_features_solar_forecast_radiation_wh_m2 (models/ml/_ml.yml)\n05:14:21    Got 1 result, configured to fail if != 0\n05:14:21  \n05:14:21    compiled code at target/compiled/gridpulse/models/ml/_ml.yml/not_null_features_solar_forecast_radiation_wh_m2.sql\n05:14:21  \n05:14:21  Done. PASS=226 WARN=0 ERROR=1 SKIP=0 NO-OP=0 TOTAL=227"
+      },
+      {
+        "task": "score_solar",
+        "state": "UPSTREAM_FAILED",
+        "error": null,
+        "trace_tail": null
+      }
+    ]
+  },
+  "failed_checks": {
+    "dbt_tests": [
+      {
+        "run_at": "2026-11-29T05:14:21Z",
+        "name": "not_null_features_solar_forecast_radiation_wh_m2",
+        "resource_type": "test",
+        "status": "fail",
+        "failures": 1,
+        "message": "Got 1 result, configured to fail if != 0"
+      }
+    ]
+  },
+  "schema_changes": {
+    "bronze.openmeteo_forecast": {
+      "rescued_rows": {
+        "rescued_rows": 2688,
+        "rows": 4992
+      }
+    }
+  },
+  "expected": {
+    "root_cause_category": "source_schema_change",
+    "root_cause": "Open-Meteo changed its forecast files: the radiation field no longer arrives as shortwave_radiation. Bronze loads in rescue mode, so the unexpected field went to _rescued_data (2,688 rescued rows since the change) and radiation is NULL in the new forecasts. The newest day in features_solar_forecast therefore has no radiation, the dbt not_null test failed and tomorrow's solar forecast is missing.",
+    "fix": "Look at _rescued_data in bronze.openmeteo_forecast to find the new field name, then map it in the ingester or the bronze/silver schema (or request the variable under its old name), re-run the pipeline and dbt. Consider a check that alerts when _rescued_data is not empty."
+  }
+}

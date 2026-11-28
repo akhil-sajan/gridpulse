@@ -67,12 +67,7 @@ def main() -> int:
 
     diagnosis, used_model, errors = None, None, []
     for model in MODELS:
-
-        def chat(messages, tool_specs, model=model):
-            kwargs = {"model": model, "messages": messages, "max_tokens": 2000}
-            if tool_specs:
-                kwargs["tools"] = tool_specs
-            return client.chat.completions.create(**kwargs).choices[0].message
+        chat = ops_agent.openai_chat(client, model)
 
         try:
             with mlflow.start_span(name=f"diagnose run {job_run_id}") as span:
@@ -98,7 +93,8 @@ def main() -> int:
         f"""CREATE TABLE IF NOT EXISTS {catalog}.ops.incident_reports (
             reported_at TIMESTAMP, job_run_id BIGINT, job_name STRING, severity STRING,
             what_failed STRING, likely_root_cause STRING, evidence STRING,
-            suggested_fix STRING, model STRING, tool_calls STRING, email_sent BOOLEAN)
+            suggested_fix STRING, model STRING, tool_calls STRING, email_sent BOOLEAN,
+            root_cause_category STRING)
             COMMENT 'Diagnoses written by the GridPulse ops agent (P6.7)'"""
     )
     row = {
@@ -120,7 +116,10 @@ def main() -> int:
         "model",
         "tool_calls",
         "email_sent",
-    ).write.mode("append").saveAsTable(f"{catalog}.ops.incident_reports")
+        "root_cause_category",
+    ).write.mode("append").option("mergeSchema", "true").saveAsTable(
+        f"{catalog}.ops.incident_reports"
+    )
 
     sent = False
     if EMAIL_JOB_ID is not None:

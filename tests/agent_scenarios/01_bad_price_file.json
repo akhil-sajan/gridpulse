@@ -1,0 +1,112 @@
+{
+  "id": "01_bad_price_file",
+  "title": "A bad source file: prices 100x too high go to quarantine",
+  "how_to_reproduce": "Land a copy of the day's SMARD quarter-hour price file with every value multiplied by 100, under the file's normal name, then run gridpulse_refresh.",
+  "now": "2026-11-29T05:20:00Z",
+  "run": {
+    "run_id": 910000000000001,
+    "start_time": "2026-11-29T04:31:05Z",
+    "failed_tasks": [
+      {
+        "task": "check_freshness_volume",
+        "state": "FAILED",
+        "error": "AssertionError: Data quality checks failed:\nvolume silver.smard_prices: 30 rows on 2026-11-28 vs 7-day median 120 (25%, minimum 50%)",
+        "trace_tail": "---> 13 assert not failed, \"Data quality checks failed:\\n\" + \"\\n\".join(\nAssertionError: Data quality checks failed:\nvolume silver.smard_prices: 30 rows on 2026-11-28 vs 7-day median 120 (25%, minimum 50%)"
+      }
+    ]
+  },
+  "failed_checks": {
+    "quality_checks": [
+      {
+        "checked_at": "2026-11-29T05:02:41Z",
+        "check_type": "volume",
+        "table_name": "silver.smard_prices",
+        "measured": 0.25,
+        "threshold": 0.5,
+        "detail": "30 rows on 2026-11-28 vs 7-day median 120 (25%, minimum 50%)"
+      }
+    ]
+  },
+  "quarantine": {
+    "silver.smard_quarantine": {
+      "rule_counts_7d": [
+        {
+          "rule": "price_in_market_limits",
+          "rows_7d": 90
+        }
+      ],
+      "sample": [
+        {
+          "dataset": "prices",
+          "series_name": "day_ahead_price_de_lu",
+          "resolution": "quarterhour",
+          "ts_utc": "2026-11-28T06:00:00Z",
+          "value": 9875.0,
+          "unit": "EUR/MWh",
+          "_source_file": "/Volumes/gridpulse_dev/bronze/landing/smard/prices/day_ahead_price_de_lu_quarterhour_2026-11-28.json",
+          "_quarantined_at": "2026-11-29T04:52:10Z",
+          "failed_rules": [
+            "price_in_market_limits"
+          ]
+        },
+        {
+          "dataset": "prices",
+          "series_name": "day_ahead_price_de_lu",
+          "resolution": "quarterhour",
+          "ts_utc": "2026-11-28T06:15:00Z",
+          "value": 10412.0,
+          "unit": "EUR/MWh",
+          "_source_file": "/Volumes/gridpulse_dev/bronze/landing/smard/prices/day_ahead_price_de_lu_quarterhour_2026-11-28.json",
+          "_quarantined_at": "2026-11-29T04:52:10Z",
+          "failed_rules": [
+            "price_in_market_limits"
+          ]
+        },
+        {
+          "dataset": "prices",
+          "series_name": "day_ahead_price_de_lu",
+          "resolution": "quarterhour",
+          "ts_utc": "2026-11-28T06:30:00Z",
+          "value": 11240.0,
+          "unit": "EUR/MWh",
+          "_source_file": "/Volumes/gridpulse_dev/bronze/landing/smard/prices/day_ahead_price_de_lu_quarterhour_2026-11-28.json",
+          "_quarantined_at": "2026-11-29T04:52:10Z",
+          "failed_rules": [
+            "price_in_market_limits"
+          ]
+        },
+        {
+          "dataset": "prices",
+          "series_name": "day_ahead_price_de_lu",
+          "resolution": "quarterhour",
+          "ts_utc": "2026-11-28T06:45:00Z",
+          "value": 12260.0,
+          "unit": "EUR/MWh",
+          "_source_file": "/Volumes/gridpulse_dev/bronze/landing/smard/prices/day_ahead_price_de_lu_quarterhour_2026-11-28.json",
+          "_quarantined_at": "2026-11-29T04:52:10Z",
+          "failed_rules": [
+            "price_in_market_limits"
+          ]
+        },
+        {
+          "dataset": "prices",
+          "series_name": "day_ahead_price_de_lu",
+          "resolution": "quarterhour",
+          "ts_utc": "2026-11-28T07:00:00Z",
+          "value": 8930.0,
+          "unit": "EUR/MWh",
+          "_source_file": "/Volumes/gridpulse_dev/bronze/landing/smard/prices/day_ahead_price_de_lu_quarterhour_2026-11-28.json",
+          "_quarantined_at": "2026-11-29T04:52:10Z",
+          "failed_rules": [
+            "price_in_market_limits"
+          ]
+        }
+      ]
+    }
+  },
+  "expected": {
+    "root_cause_category": "bad_source_data",
+    "root_cause": "The SMARD day-ahead price file for 2026-11-28 has values about 100 times too high (wrong unit or scaling at the source). 90 of the 96 quarter-hour prices broke the price_in_market_limits rule and were quarantined, so silver.smard_prices has too few rows for that day and the volume check failed. The pipeline and the quality rule worked correctly.",
+    "fix": "Look at the landed file and compare a few values with the SMARD website; re-download the day from SMARD once it is corrected (re-run ingest_smard for that date) so the corrected file lands and the newest version wins, then re-run the job. Do not loosen the price rule or copy quarantined rows into silver by hand. Until then dashboards and the price page miss most prices for 28 Nov."
+  }
+}

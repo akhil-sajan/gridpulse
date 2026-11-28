@@ -8,6 +8,7 @@ plain JSON-able dicts / lists, and cap their output (rows and text length).
 from __future__ import annotations
 
 import datetime as dt
+import re
 
 from src.agent.tools.sql import Sql, ToolError, check_table, cut
 from src.utils import dq
@@ -36,6 +37,13 @@ EXTRA_FRESHNESS = {
     "gold.fact_solar_forecast": ("scored_at", "batch"),
 }
 FRESHNESS_TABLES = {**dq.FRESHNESS_SOURCES, **EXTRA_FRESHNESS}
+ANSI = re.compile(r"\x1b\[[0-9;]*m")
+GENERIC_ERRORS = ("SystemExit", "Workload failed")
+
+
+def clean(text: str | None) -> str | None:
+    """Notebook errors carry terminal colour codes; they only waste the LLM's context."""
+    return ANSI.sub("", text) if text else text
 
 
 def _since(since_ts: str) -> str:
@@ -89,17 +97,29 @@ def get_run_error(w, run_id: int, max_chars: int = 2000) -> dict:
     trace_tail}]}``. Use it to find the failing step and its exact error.
     """
     run = w.jobs.get_run(int(run_id))
-    failed = []
+    # A retried task appears once per attempt; keep the last attempt of each task.
+    latest: dict[str, object] = {}
     for task in run.tasks or []:
+        prev = latest.get(task.task_key)
+        if prev is None or (getattr(task, "attempt_number", 0) or 0) >= (
+            getattr(prev, "attempt_number", 0) or 0
+        ):
+            latest[task.task_key] = task
+    failed = []
+    for task in latest.values():
         state = task.state.result_state.value if task.state and task.state.result_state else None
         if state in (None, "SUCCESS"):
             continue
         entry = {"task": task.task_key, "state": state, "error": None, "trace_tail": None}
         if state in ("FAILED", "TIMEDOUT", "INTERNAL_ERROR"):
             out = w.jobs.get_run_output(task.run_id)
-            entry["error"] = cut(out.error, max_chars)
+            entry["error"] = cut(clean(out.error), max_chars)
             if out.error_trace:
-                entry["trace_tail"] = out.error_trace[-max_chars:]
+                entry["trace_tail"] = clean(out.error_trace)[-max_chars:]
+            # "SystemExit: 1" says nothing; the script's own output says why it stopped.
+            logs = getattr(out, "logs", None)
+            if logs and (not out.error or out.error.startswith(GENERIC_ERRORS)):
+                entry["output_tail"] = clean(logs)[-max_chars:]
         failed.append(entry)
     return {
         "job_name": run.run_name,
@@ -126,12 +146,16 @@ def get_recent_schema_changes(sql: Sql, table: str, days: int = 7) -> dict:
             f"SELECT * FROM {sql.t(table)} TIMESTAMP AS OF date_sub(current_timestamp(), {days})"
         )
         compared = True
-    except ToolError:
-        old, compared = now, False  # table younger than the window, or history cleaned up
+        note = None
+    except ToolError as exc:
+        # e.g. table younger than the window, history cleaned up, or no time travel on
+        # this table type: only the current schema and the rescued-data count are known
+        old, compared, note = now, False, f"no time travel: {str(exc)[:200]}"
     result = {
         "table": table,
         "days": days,
         "compared_with_history": compared,
+        "note": note,
         "added": sorted(set(now) - set(old)),
         "removed": sorted(set(old) - set(now)),
         "retyped": {c: [old[c], now[c]] for c in sorted(set(now) & set(old)) if old[c] != now[c]},

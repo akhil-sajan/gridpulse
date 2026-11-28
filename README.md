@@ -135,6 +135,28 @@ From `ops.rpt_compute_usage_daily`, a dbt view over Databricks' system tables (`
 - **Steady state is far lower:** a normal day is one scheduled refresh (pipeline + dbt) plus eight forecast runs; 28 Nov, with that run plus one deploy run, used 2.5 DBU. So running GridPulse costs roughly **1–2 DBU per day, about 30–60 DBU (~$12–25 at list price) per month**, to be confirmed with December's data.
 - **The SQL warehouse costs about twice as much per DBU as jobs compute** (~$0.70 vs ~$0.35). Slim CI (only changed models) and triggered pipelines instead of continuous ones are the main levers that keep it low.
 
+### Ops agent: an AI on-call engineer
+
+When the daily job fails, a last task (`run_if: AT_LEAST_ONE_FAILED`) starts an LLM agent (Databricks-hosted `gpt-oss-120b`) with five **read-only** tools: run errors, failed checks, table freshness, quarantine samples and schema changes. It writes a diagnosis to `ops.incident_reports`, and a Databricks SQL alert e-mails it within about a minute (Free Edition blocks SMTP from serverless compute). Every step is traced in MLflow.
+
+A real e-mail, from a run that failed on purpose (stream freshness limit set to 0.25 h instead of 12 h):
+
+> **[GridPulse] ops agent diagnosis: check_freshness_volume on bronze.kafka_energy_generation**
+> severity **LOW** · root cause: *the job was run with a non-default stream_max_age_hours of 0.25 h, stricter than the default 12 h; the stream data is 1.3 h old, so it violates the custom limit* · fix: *reset stream_max_age_hours to its default (12 h)* · evidence: the run error and `get_table_freshness` (age 1.3 h, limit 12 h, fresh)
+
+**Evaluation.** Five failures are scripted in [`tests/agent_scenarios/`](tests/agent_scenarios/) as replayable evidence, each with its expected root cause. The real agent investigates each one, and the job `gridpulse_agent_eval` scores the result with MLflow evaluation: an exact match on the root-cause category, and an LLM judge (Llama 3.3 70B, a different model than the agent) that rates the suggested fix from 1 to 5.
+
+| Scenario | Expected cause | Agent's category | Fix (judge, 1–5) |
+|---|---|---|---|
+| Bad file: prices 100x too high, quarantined | bad source data | ✅ bad source data | 4 |
+| Open-Meteo renames the radiation field | source schema change | ❌ bad source data | 2 |
+| Stream producer stopped for 31 h | stale source | ✅ stale source | 5 |
+| Kafka password expired | credentials | ✅ credentials | 5 |
+| Duplicate production type doubles a join | duplicate data | ✅ duplicate data | 2 |
+| **Score** | | **4 of 5** | **3.6** |
+
+What it gets wrong is just as useful. For the renamed field it saw the null radiation values but never checked `_rescued_data`, so it blamed the data rather than the format. For the duplicates it found the right kind of error but blamed the Kafka stream instead of the reference table. The prompt was not tuned on these scenarios, so the score is an honest baseline.
+
 ## Data lineage (dbt)
 
 Silver tables (green) flow through staging views into the gold star schema and the answer tables:

@@ -198,3 +198,4 @@ resources:
               - ${workspace.file_path}
               - ${var.catalog}
               - "{{job.run_id}}"
+              - ${resources.jobs.incident_email.id}

@@ -1,0 +1,49 @@
+# P6.7: e-mail for the ops agent's diagnosis. Serverless compute on Free Edition can't
+# send mail itself (SMTP is blocked), so a Databricks SQL alert does it: it reads the
+# newest incident report and e-mails it. The diagnose_failure task starts the job below
+# right after storing a report.
+resources:
+  alerts:
+    incident_report:
+      display_name: GridPulse incident report
+      warehouse_id: ${var.warehouse_id}
+      query_text: |
+        SELECT upper(severity) AS severity, what_failed, likely_root_cause, suggested_fix,
+               evidence, job_name, job_run_id, model,
+               date_format(reported_at, 'yyyy-MM-dd HH:mm') AS reported_at_utc
+        FROM ${var.catalog}.ops.incident_reports
+        WHERE reported_at >= current_timestamp() - INTERVAL 30 MINUTES
+        ORDER BY reported_at DESC
+        LIMIT 1
+      evaluation:
+        comparison_operator: IS_NOT_NULL
+        source:
+          name: what_failed
+        empty_result_state: OK
+        notification:
+          notify_on_ok: false
+          subscriptions:
+            - user_email: ${workspace.current_user.userName}
+      custom_summary: "[GridPulse] ops agent diagnosis: {{QUERY_RESULT_VALUE}}"
+      custom_description: |
+        <p>The daily job failed. The GridPulse ops agent investigated it with read-only
+        tools; its diagnosis:</p>
+        {{QUERY_RESULT_TABLE}}
+        <p>Stored in ops.incident_reports. This is a diagnosis, not an action taken.</p>
+      # Evaluated by the job below, not on its own schedule.
+      schedule:
+        quartz_cron_schedule: "0 0 5 1 1 ?"
+        timezone_id: UTC
+        pause_status: PAUSED
+
+  jobs:
+    incident_email:
+      name: gridpulse_incident_email
+      max_concurrent_runs: 1
+      tasks:
+        - task_key: send_diagnosis
+          alert_task:
+            alert_id: ${resources.alerts.incident_report.id}
+            warehouse_id: ${var.warehouse_id}
+            subscribers:
+              - user_name: ${workspace.current_user.userName}

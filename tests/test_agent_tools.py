@@ -103,8 +103,11 @@ def test_get_failed_checks_without_dbt_table():
 
 
 def test_get_run_error_known_failed_run():
-    task = lambda key, state, run_id: NS(  # noqa: E731
-        task_key=key, run_id=run_id, state=NS(result_state=NS(value=state) if state else None)
+    task = lambda key, state, run_id, attempt=0: NS(  # noqa: E731
+        task_key=key,
+        run_id=run_id,
+        attempt_number=attempt,
+        state=NS(result_state=NS(value=state) if state else None),
     )
     run = NS(
         run_name="[dev akhilsajant] gridpulse_refresh",
@@ -112,13 +115,18 @@ def test_get_run_error_known_failed_run():
         state=NS(result_state=NS(value="FAILED")),
         tasks=[
             task("ingest_smard", "SUCCESS", 1),
-            task("ingest_open_meteo_archive", "FAILED", 2),
+            task("ingest_open_meteo_archive", "FAILED", 22, attempt=0),
+            task("ingest_open_meteo_archive", "FAILED", 2, attempt=1),  # retry
             task("check_freshness_volume", "FAILED", 3),
             task("dbt_build", "UPSTREAM_FAILED", 4),
         ],
     )
     outputs = {
-        2: NS(error="Workload failed", error_trace="Traceback ...\nTimeoutError: read timed out"),
+        2: NS(
+            error="SystemExit: 1",
+            error_trace="\x1b[31mTraceback\x1b[0m ...\nTimeoutError: read timed out",
+            logs="Open-Meteo archive summary:\n  stopped_early 9\n  errors 3",
+        ),
         3: NS(
             error="AssertionError: Data quality checks failed: volume silver.smard_generation",
             error_trace="x" * 5000,
@@ -128,7 +136,11 @@ def test_get_run_error_known_failed_run():
     out = t.get_run_error(w, 46149610008, max_chars=500)
     tasks = {f["task"]: f for f in out["failed_tasks"]}
     assert set(tasks) == {"ingest_open_meteo_archive", "check_freshness_volume", "dbt_build"}
-    assert "TimeoutError" in tasks["ingest_open_meteo_archive"]["trace_tail"]
+    assert len(out["failed_tasks"]) == 3  # the retry is not listed twice
+    om = tasks["ingest_open_meteo_archive"]
+    assert "TimeoutError" in om["trace_tail"] and "\x1b" not in om["trace_tail"]
+    assert "stopped_early" in om["output_tail"]  # generic error -> show the output
+    assert "output_tail" not in tasks["check_freshness_volume"]
     assert "smard_generation" in tasks["check_freshness_volume"]["error"]
     assert len(tasks["check_freshness_volume"]["trace_tail"]) == 500
     assert tasks["dbt_build"]["error"] is None  # skipped because upstream failed

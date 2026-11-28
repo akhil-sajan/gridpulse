@@ -97,6 +97,21 @@ It also knows the limits of the data: generation is national, only capacity is p
 
 ![Genie answering a question the data can't answer directly](docs/img/genie_bavaria.png)
 
+### Solar forecast (ML)
+
+A daily forecast of Germany's solar generation from the weather: scikit-learn gradient boosting on `ml.features_solar_daily`, trained on 2020–2024 and tested on 2025, tracked in MLflow and registered in Unity Catalog (`ml.solar_forecast`, alias `champion`).
+
+| Test year 2025 (365 days) | MAE (MWh/day) | MAPE | RMSE (MWh/day) |
+|---|---|---|---|
+| Baseline: same day last year, scaled by capacity | 61,237 | 41.1 % | 81,501 |
+| Model v1: weather + season | 46,044 | 23.3 % | 59,003 |
+| **Model v2 (champion): + recent output level** | **37,486** | **19.8 %** | **48,675** |
+
+- The model predicts the **capacity factor** (output per installed MW), so the growth of solar capacity since 2020 doesn't hide the weather effect.
+- v1 over-forecast 2025 almost every summer day: less public-grid output per installed MW than in earlier years (more self-consumed rooftop power, more curtailment at negative prices). v2 adds the average capacity factor of the 28 days ending two days before the forecast day (no look-ahead), which removed most of that bias; the sunniest spring days are still forecast a little high.
+
+![Daily solar generation 2025: forecast vs actual](docs/img/solar_forecast_2025.png)
+
 ### Compute usage and cost
 
 From `ops.rpt_compute_usage_daily`, a dbt view over Databricks' system tables (`system.billing.usage`, `list_prices`, `system.lakeflow.*`). Free Edition bills nothing; the dollar figures are what the same usage would cost at **list price** on a paid plan.

@@ -38,8 +38,9 @@ Every day GridPulse:
 ## Architecture
 
 ```mermaid
-flowchart LR
+flowchart TB
   subgraph src[Sources]
+    direction LR
     SMARD[SMARD<br/>generation, prices, load]
     OM[Open-Meteo<br/>weather + forecasts]
     MASTR[(MaStR register<br/>in Postgres)]
@@ -47,12 +48,14 @@ flowchart LR
     LON[London smart meters<br/>replay]
   end
   subgraph ingest[Ingestion]
+    direction LR
     BATCH[Python ingesters<br/>Databricks job]
     CDC[CDC extract]
     GHA[Producers<br/>GitHub Actions, jobs]
     KAFKA{{Kafka<br/>Redpanda}}
   end
   subgraph lake[Databricks lakehouse · Unity Catalog]
+    direction LR
     LAND[/S3 landing volume<br/>Terraform/]
     BRONZE[Bronze<br/>Auto Loader, Kafka source]
     SILVER[Silver<br/>expectations, quarantine, SCD2]
@@ -60,6 +63,7 @@ flowchart LR
     OPS[(ops<br/>checks, dbt results,<br/>incidents)]
   end
   subgraph serve[Serving]
+    direction LR
     DASH[AI/BI dashboard]
     GENIE[Genie space]
     ML[Solar forecast<br/>MLflow + UC registry]

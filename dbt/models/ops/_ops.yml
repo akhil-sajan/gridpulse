@@ -28,11 +28,22 @@ models:
           combination_of_columns: [usage_date, product, workload, environment]
     columns:
       - name: usage_date
+        description: Day the compute was used (UTC).
         data_tests: [not_null]
+      - name: product
+        description: Billing product, e.g. JOBS, SQL, DLT, INTERACTIVE.
       - name: workload
+        description: Job, pipeline or warehouse name the usage belongs to (or the product, if none).
         data_tests: [not_null]
+      - name: environment
+        description: dev (resources prefixed '[dev '), prod (gridpulse_*), or shared.
+      - name: is_gridpulse_workload
+        description: The workload belongs to GridPulse.
       - name: dbu
+        description: Databricks Units used.
         data_tests:
           - not_null
           - dbt_expectations.expect_column_values_to_be_between:
               min_value: 0
+      - name: list_price_usd
+        description: 'dbu x list price per DBU (USD): what the usage would cost on a paid plan; Free Edition bills nothing.'

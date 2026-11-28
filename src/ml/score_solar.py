@@ -25,6 +25,7 @@ from mlflow import MlflowClient  # noqa: E402
 from pyspark.sql import SparkSession  # noqa: E402
 
 from src.ml import solar  # noqa: E402
+from src.utils import gold_docs  # noqa: E402
 
 spark = SparkSession.builder.getOrCreate()
 MODEL = f"{catalog}.ml.solar_forecast"
@@ -61,22 +62,13 @@ WHERE s.local_date < current_date()
 
 def ensure_table() -> None:
     spark.sql(
-        f"""
-        CREATE TABLE IF NOT EXISTS {TABLE} (
-            forecast_date DATE NOT NULL COMMENT 'German local day forecast',
-            issued_at TIMESTAMP COMMENT 'Fetch time (UTC) of the weather forecast used',
-            model_version STRING COMMENT 'Version of ml.solar_forecast that made it',
-            forecast_capacity_factor DOUBLE,
-            solar_capacity_mw DOUBLE,
-            forecast_mwh DOUBLE COMMENT 'Forecast national solar generation (MWh)',
-            actual_mwh DOUBLE COMMENT 'Actual generation, filled in once the day is complete',
-            error_mwh DOUBLE COMMENT 'forecast - actual',
-            abs_pct_error DOUBLE COMMENT '|forecast - actual| / actual x 100',
-            scored_at TIMESTAMP
-        )
-        COMMENT 'Day-ahead solar forecasts vs actuals (P6.5). Written by the scoring task.'
-        """
+        f"""CREATE TABLE IF NOT EXISTS {TABLE} ({gold_docs.schema_ddl("fact_solar_forecast")})
+        COMMENT 'Day-ahead solar forecasts vs actuals (P6.5). Written by the scoring task.'"""
     )
+    # Column comments for tables created before P7.2 (only the ones that differ).
+    current = {f.name: f.metadata.get("comment") for f in spark.table(TABLE).schema.fields}
+    for stmt in gold_docs.comment_statements(TABLE, "fact_solar_forecast", current):
+        spark.sql(stmt)
 
 
 def main() -> int:

@@ -4,19 +4,75 @@ models:
   - name: stg_smard_generation
     description: SMARD generation, 15-minute values only, MWh per interval.
     columns:
+      - name: series_name
+        description: SMARD production type / series, e.g. solar, wind_onshore, lignite (snake_case).
+      - name: ts_utc
+        description: Start of the interval (UTC).
+      - name: ts_local
+        description: Start of the interval in German local time (Europe/Berlin).
+      - name: local_date
+        description: German local calendar day (Europe/Berlin).
       - name: mwh
         description: Energy generated in the 15-minute interval (MWh).
+      - name: _source_loaded_at
+        description: When the newest source file behind this row was written to the landing volume (UTC); drives incremental loads.
   - name: stg_smard_consumption
     description: SMARD grid load and residual load, 15-minute values, MWh per interval.
+    columns:
+      - name: series_name
+        description: grid_load or residual_load.
+      - name: ts_utc
+        description: Start of the interval (UTC).
+      - name: ts_local
+        description: Start of the interval in German local time (Europe/Berlin).
+      - name: local_date
+        description: German local calendar day (Europe/Berlin).
+      - name: mwh
+        description: Load in the 15-minute interval (MWh).
+      - name: _source_loaded_at
+        description: When the newest source file behind this row was written to the landing volume (UTC); drives incremental loads.
   - name: stg_smard_prices
     description: Day-ahead prices for the DE-LU bidding zone in both published resolutions.
+    columns:
+      - name: resolution
+        description: quarterhour (SMARD's 15-minute price) or hour (hourly price).
+      - name: ts_utc
+        description: Start of the interval (UTC).
+      - name: price_eur_mwh
+        description: Day-ahead price DE-LU (EUR/MWh).
+      - name: _source_loaded_at
+        description: When the newest source file behind this row was written to the landing volume (UTC); drives incremental loads.
   - name: stg_openmeteo_weather
     description: Hourly weather per state location (the national value is int_weather_national).
+    columns:
+      - name: region_code
+        description: de_<state> for a federal state, de_awz for the offshore zone, de for Germany.
+      - name: ts_utc
+        description: Hour start (UTC).
+      - name: shortwave_radiation
+        description: Shortwave (solar) radiation at the surface, hourly mean (W/m2).
+      - name: cloud_cover
+        description: Total cloud cover, hourly mean (%).
+      - name: wind_speed_100m
+        description: Wind speed at 100 m (hub height), hourly mean (km/h).
+      - name: temperature_2m
+        description: Air temperature at 2 m (deg C).
+      - name: n_locations
+        description: Always 1 (one point per state).
+      - name: _source_loaded_at
+        description: When the newest source file behind this row was written to the landing volume (UTC); drives incremental loads.
   - name: stg_power_plants
     description: Current version of each MaStR unit >= 100 kW with region and production type.
     columns:
       - name: unit_id
+        description: MaStR unit number (EinheitMastrNummer), unique per unit; simulated units start with SIM.
         data_tests: [unique, not_null]
+      - name: unit_type
+        description: MaStR unit type, e.g. solar, wind, biomass, storage.
+      - name: energy_source
+        description: MaStR energy source (German register term, e.g. 'Solare Strahlungsenergie').
+      - name: federal_state
+        description: Federal state as written in the register (German name).
       - name: region_code
         description: >
           NULL when the register gives no state: units abroad that feed the German grid
@@ -34,20 +90,67 @@ models:
               config:
                 severity: warn
                 where: "unit_type <> 'storage'"
+      - name: status
+        description: Operating status in the register, e.g. In Betrieb (operating), Endgültig stillgelegt (decommissioned).
+      - name: net_capacity_kw
+        description: Net nominal capacity (kW).
+      - name: commissioning_date
+        description: Date the unit started operating.
+      - name: decommissioning_date
+        description: Date it was finally shut down, NULL while operating.
+      - name: change_source
+        description: mastr_export (real register) or simulator (generated change).
+      - name: updated_at
+        description: When this version of the unit was recorded (UTC).
   - name: stg_small_units
     description: Sums of MaStR units below 100 kW per cohort, with region and production type.
     columns:
+      - name: unit_type
+        description: MaStR unit type, e.g. solar, wind, biomass, storage.
+      - name: energy_source
+        description: MaStR energy source (German register term, e.g. 'Solare Strahlungsenergie').
+      - name: federal_state
+        description: Federal state as written in the register (German name).
       - name: region_code
+        description: de_<state> for a federal state, de_awz for the offshore zone, de for Germany.
         data_tests:
           - not_null:
               config:
                 severity: warn
                 where: "federal_state IS NOT NULL"
       - name: series_name
+        description: SMARD production type the units count towards.
         data_tests:
           - not_null:
               config:
                 severity: warn
                 where: "unit_type <> 'storage'"
+      - name: status
+        description: Operating status in the register, e.g. In Betrieb (operating), Endgültig stillgelegt (decommissioned).
+      - name: commissioning_month
+        description: Month the units started operating.
+      - name: decommissioning_month
+        description: Month they were shut down, NULL while operating.
+      - name: units
+        description: Number of units < 100 kW in the group.
+      - name: net_capacity_kw
+        description: Their summed net capacity (kW).
+      - name: export_date
+        description: Date of the register export.
   - name: stg_production_types
     description: Generation series with category and flags.
+    columns:
+      - name: series_name
+        description: SMARD production type / series, e.g. solar, wind_onshore, lignite (snake_case).
+      - name: smard_filter_id
+        description: SMARD's numeric filter id.
+      - name: name_en
+        description: English display name.
+      - name: name_de
+        description: German display name.
+      - name: category
+        description: renewable, fossil, nuclear or storage.
+      - name: is_renewable
+        description: Counts towards the renewable share.
+      - name: is_weather_dependent
+        description: Wind or solar.

@@ -52,6 +52,73 @@ sources:
           freshness:
             warn_after: {count: 2, period: day}
             error_after: {count: 4, period: day}
+        columns:
+          - name: unit_id
+            description: MaStR unit number, unique per unit.
+          - name: unit_type
+            description: MaStR unit type, e.g. solar, wind, biomass, storage.
+          - name: energy_source
+            description: MaStR energy source (German register term, e.g. 'Solare Strahlungsenergie').
+          - name: federal_state
+            description: Federal state as written in the register (German name).
+          - name: postcode
+            description: Postcode of the site.
+          - name: net_capacity_kw
+            description: Net nominal capacity (kW).
+          - name: commissioning_date
+            description: Date the unit started operating.
+          - name: decommissioning_date
+            description: Date it was finally shut down, NULL while operating.
+          - name: status
+            description: Operating status in the register, e.g. In Betrieb (operating), Endgültig stillgelegt (decommissioned).
+          - name: mastr_updated_at
+            description: Last change date in the register itself.
+          - name: change_source
+            description: mastr_export (real register) or simulator (generated change).
+          - name: updated_at
+            description: When this change was recorded (UTC); orders the versions.
+          - name: __START_AT
+            description: Start of this version's validity (SCD Type 2).
+          - name: __END_AT
+            description: End of this version's validity; NULL = current version.
+      - name: fact_meter_consumption_30min
+        description: 'Lakeflow materialized view: total consumption of the replayed London households per UTC half-hour.'
+        columns:
+          - name: window_start_utc
+            description: Half-hour start (UTC).
+          - name: window_end_utc
+            description: Half-hour end (UTC).
+          - name: total_kwh
+            description: Consumption of all replayed London households in the half-hour (kWh).
+          - name: meters
+            description: Distinct meters that reported.
+          - name: readings
+            description: Readings counted after de-duplication.
+          - name: _last_ingested_at
+            description: Newest Kafka ingestion time among the readings (UTC).
+      - name: fact_solar_forecast
+        description: Day-ahead solar forecasts vs actuals, one row per forecast day; written by the score_solar task (P6.5).
+        columns:
+          - name: forecast_date
+            description: German local day forecast.
+          - name: issued_at
+            description: Fetch time (UTC) of the weather forecast used.
+          - name: model_version
+            description: Version of ml.solar_forecast that made it.
+          - name: forecast_capacity_factor
+            description: 'Model output: forecast output per installed MW (0-1).'
+          - name: solar_capacity_mw
+            description: Installed solar capacity used to turn the capacity factor into MWh (MW).
+          - name: forecast_mwh
+            description: Forecast national solar generation (MWh).
+          - name: actual_mwh
+            description: Actual generation, filled in once the day is complete (MWh).
+          - name: error_mwh
+            description: forecast_mwh - actual_mwh.
+          - name: abs_pct_error
+            description: '|forecast - actual| / actual x 100 (%).'
+          - name: scored_at
+            description: When the forecast was written (UTC).
 
   - name: bronze
     description: Raw copies written by job tasks outside the pipeline.

@@ -22,8 +22,17 @@ changed in the operational database). When a plant actually ran is *business tim
 history, because the register copy only starts in November 2026.
 """
 
+import sys
+
 import dlt
 from pyspark.sql import functions as F
+
+# The bundle root (set in bronze.pipeline.yml) makes the shared code in src/utils importable.
+_root = spark.conf.get("gridpulse.repo_root", "")
+if _root and _root not in sys.path:
+    sys.path.insert(0, _root)
+
+from src.utils.gold_docs import schema_ddl  # noqa: E402
 
 CATALOG = spark.conf.get("gridpulse.catalog")
 SOURCE_TABLE = f"{CATALOG}.bronze.mastr_power_units_changes"
@@ -65,6 +74,8 @@ dlt.create_streaming_table(
         "Power plants (MaStR units >= 100 kW), one row per version (SCD Type 2). "
         "__START_AT/__END_AT = when the register record changed; NULL __END_AT = current."
     ),
+    # Column comments (P7.2); an SCD2 target's schema must include __START_AT/__END_AT.
+    schema=schema_ddl("dim_power_plant"),
     table_properties={"quality": "gold"},
     cluster_by=["unit_id"],
 )

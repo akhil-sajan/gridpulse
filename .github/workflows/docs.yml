@@ -1,0 +1,74 @@
+name: dbt docs site
+
+# P7.2: builds the dbt docs (models, columns, lineage, SQL) from the dev catalog, checks
+# that every real gold/ml column has a description, and publishes the site on GitHub Pages:
+# https://akhil-sajan.github.io/gridpulse/
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "dbt/**"
+      - "src/utils/data_dictionary.py"
+      - ".github/workflows/docs.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
+      DATABRICKS_HTTP_PATH: ${{ secrets.DATABRICKS_HTTP_PATH }}
+      DATABRICKS_TOKEN: ${{ secrets.DATABRICKS_TOKEN }}
+      DBT_PROFILES_DIR: ${{ github.workspace }}/dbt
+      DO_NOT_TRACK: "1"
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements-dbt.txt
+
+      - name: Install dbt
+        run: pip install -r requirements-dbt.txt pyyaml
+
+      # Reads metadata only (no models are built): the column lists come from the dev tables.
+      - name: dbt docs generate (dev catalog, single-file site)
+        working-directory: dbt
+        run: |
+          dbt deps
+          dbt docs generate --target dev --static
+
+      - name: Every real column is described
+        run: python -m src.utils.data_dictionary --check --catalog dbt/target
+
+      - name: Site files
+        run: |
+          mkdir -p _site
+          cp dbt/target/static_index.html _site/index.html
+
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

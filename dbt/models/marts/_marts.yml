@@ -16,17 +16,41 @@ models:
         description: Interval start in German local time (Europe/Berlin), no time zone.
       - name: local_date
         description: German calendar date of the interval.
+      - name: local_year
+        description: Year in German local time.
+      - name: local_quarter
+        description: Calendar quarter (1-4), local time.
+      - name: local_month
+        description: Month (1-12), local time.
+      - name: local_month_name
+        description: Month name in English, e.g. November.
+      - name: local_day
+        description: Day of the month (1-31), local time.
+      - name: local_hour
+        description: Hour of the day in German local time (0-23).
+      - name: local_minute
+        description: Minute of the hour (0, 15, 30, 45).
+      - name: local_quarter_hour_of_day
+        description: Quarter-hour of the local day (0-95; 0-91 or 0-99 on DST change days).
       - name: local_weekday
         description: 1 = Monday ... 7 = Sunday (German local time).
         data_tests:
           - accepted_values:
               arguments:
                 values: [1, 2, 3, 4, 5, 6, 7]
+      - name: local_weekday_name
+        description: Weekday name in English, e.g. Saturday.
+      - name: is_weekend
+        description: Saturday or Sunday (local time).
       - name: is_public_holiday_de
         description: True on nationwide German public holidays.
+      - name: public_holiday_name
+        description: English name of the holiday, NULL on other days.
       - name: is_summer_time
         description: True while Germany is on summer time (UTC+2).
 
+      - name: is_full_hour
+        description: True for the first quarter-hour of a UTC hour (minute 0).
   - name: dim_production_type
     description: Power sources as SMARD reports them, with category and flags.
     columns:
@@ -34,7 +58,12 @@ models:
         description: Surrogate key (hash of series_name).
         data_tests: [unique, not_null]
       - name: series_name
+        description: SMARD production type / series, e.g. solar, wind_onshore, lignite (snake_case).
         data_tests: [unique, not_null]
+      - name: name_en
+        description: English display name, e.g. Wind onshore.
+      - name: name_de
+        description: German display name as on SMARD, e.g. Wind an Land.
       - name: category
         description: renewable, fossil, nuclear or storage.
         data_tests:
@@ -43,7 +72,12 @@ models:
               arguments:
                 values: [renewable, fossil, nuclear, storage]
       - name: is_renewable
+        description: Counts towards the renewable share.
         data_tests: [not_null]
+      - name: is_weather_dependent
+        description: 'Wind or solar: output follows the weather.'
+      - name: smard_filter_id
+        description: SMARD's numeric filter id for the series (used in the download URL).
 
   - name: dim_region
     description: >
@@ -56,6 +90,16 @@ models:
       - name: region_code
         description: de_<state> for states, de for Germany.
         data_tests: [unique, not_null]
+      - name: region_name
+        description: German name of the state as written in the MaStR register; Deutschland for 'de'.
+      - name: weather_point
+        description: City whose coordinates are used for the state's weather (Open-Meteo).
+      - name: latitude
+        description: Latitude of the weather point (NULL for 'de' and the offshore zone).
+      - name: longitude
+        description: Longitude of the weather point.
+      - name: is_national
+        description: True for Germany as a whole ('de').
 
   - name: fact_generation
     description: Electricity generation per 15-minute interval and production type (MWh).
@@ -65,6 +109,7 @@ models:
             combination_of_columns: [time_key, production_type_key]
     columns:
       - name: time_key
+        description: 'Quarter-hour key: UTC start as yyyyMMddHHmm (joins dim_time.time_key).'
         data_tests:
           - not_null
           - relationships:
@@ -72,6 +117,7 @@ models:
                 to: ref('dim_time')
                 field: time_key
       - name: production_type_key
+        description: Production type (joins dim_production_type.production_type_key).
         data_tests:
           - not_null
           - relationships:
@@ -86,10 +132,13 @@ models:
               arguments:
                 min_value: 0
 
+      - name: _source_loaded_at
+        description: When the newest source file behind this row was written to the landing volume (UTC); drives incremental loads.
   - name: fact_consumption
     description: Grid load and residual load per 15-minute interval (MWh).
     columns:
       - name: time_key
+        description: 'Quarter-hour key: UTC start as yyyyMMddHHmm (joins dim_time.time_key).'
         data_tests:
           - unique
           - not_null
@@ -107,10 +156,13 @@ models:
       - name: residual_load_mwh
         description: Grid load minus wind and solar generation (MWh); can be negative.
 
+      - name: _source_loaded_at
+        description: When the newest source file behind this row was written to the landing volume (UTC); drives incremental loads.
   - name: fact_price
     description: Day-ahead price DE-LU per 15-minute interval (EUR/MWh).
     columns:
       - name: time_key
+        description: 'Quarter-hour key: UTC start as yyyyMMddHHmm (joins dim_time.time_key).'
         data_tests:
           - unique
           - not_null
@@ -119,6 +171,7 @@ models:
                 to: ref('dim_time')
                 field: time_key
       - name: price_eur_mwh
+        description: Day-ahead price for bidding zone DE-LU (EUR/MWh); can be negative.
         data_tests:
           - not_null
           - dbt_expectations.expect_column_values_to_be_between:
@@ -132,6 +185,8 @@ models:
               arguments:
                 values: [quarterhour, hour]
 
+      - name: _source_loaded_at
+        description: When the newest source file behind this row was written to the landing volume (UTC); drives incremental loads.
   - name: fact_weather
     description: >
       Hourly weather per region: 16 state points and the Germany-wide value, weighted by
@@ -150,13 +205,17 @@ models:
                 to: ref('dim_time')
                 field: time_key
       - name: region_key
+        description: Region (joins dim_region.region_key).
         data_tests:
           - not_null
           - relationships:
               arguments:
                 to: ref('dim_region')
                 field: region_key
+      - name: shortwave_radiation_w_m2
+        description: Shortwave (solar) radiation at the surface, hourly mean (W/m2). For 'de' weighted by installed solar capacity per state.
       - name: cloud_cover_pct
+        description: Total cloud cover, hourly mean (%). For 'de' weighted by solar capacity.
         data_tests:
           - dbt_expectations.expect_column_values_to_be_between:
               arguments:
@@ -164,6 +223,14 @@ models:
                 max_value: 100
                 row_condition: "cloud_cover_pct IS NOT NULL"
 
+      - name: wind_speed_100m_kmh
+        description: Wind speed at 100 m (hub height), hourly mean (km/h). For 'de' weighted by installed wind capacity.
+      - name: temperature_2m_c
+        description: Air temperature at 2 m (deg C). For 'de' the plain mean of the 16 points.
+      - name: n_locations
+        description: "Number of weather points behind the value: 1 for a state, up to 16 for Germany ('de')."
+      - name: _source_loaded_at
+        description: When the newest source file behind this row was written to the landing volume (UTC); drives incremental loads.
   - name: agg_renewable_share_daily
     description: >
       Business question 1. One row per German (Europe/Berlin) calendar day: generation by
@@ -174,6 +241,18 @@ models:
       - name: local_date
         description: German calendar date.
         data_tests: [unique, not_null]
+      - name: total_generation_mwh
+        description: Total public net generation, all production types (MWh).
+      - name: renewable_mwh
+        description: 'Generation from renewable sources: wind, solar, biomass, hydro, other renewables (MWh).'
+      - name: wind_solar_mwh
+        description: Generation from wind (onshore + offshore) and solar (MWh).
+      - name: fossil_mwh
+        description: Generation from lignite, hard coal, gas and other fossil sources (MWh).
+      - name: nuclear_mwh
+        description: Nuclear generation (MWh); zero since the last plants closed on 15 April 2023.
+      - name: storage_mwh
+        description: Generation from pumped storage (MWh).
       - name: renewable_share
         description: Renewable generation divided by total generation (0-1).
         data_tests:
@@ -182,6 +261,12 @@ models:
                 min_value: 0
                 max_value: 1
                 row_condition: "renewable_share IS NOT NULL"
+      - name: wind_solar_share
+        description: wind_solar_mwh / total_generation_mwh (0-1).
+      - name: grid_load_mwh
+        description: 'Grid load: total consumption incl. grid losses (MWh).'
+      - name: residual_load_mwh
+        description: 'Residual load: grid load minus wind and solar generation (MWh); negative when wind and solar exceed demand.'
       - name: renewable_share_of_load
         description: >
           Renewable generation divided by grid load. Can exceed 1 when Germany produces
@@ -191,8 +276,18 @@ models:
               arguments:
                 min_value: 0
                 row_condition: "renewable_share_of_load IS NOT NULL"
+      - name: avg_price_eur_mwh
+        description: Average day-ahead price DE-LU over the period (EUR/MWh).
+      - name: min_price_eur_mwh
+        description: Lowest quarter-hour day-ahead price in the period (EUR/MWh).
+      - name: max_price_eur_mwh
+        description: Highest quarter-hour day-ahead price in the period (EUR/MWh).
       - name: negative_price_quarter_hours
         description: Number of quarter-hours that day with a day-ahead price below 0 EUR/MWh.
+      - name: generation_quarter_hours
+        description: Quarter-hours with generation data.
+      - name: expected_quarter_hours
+        description: 'Quarter-hours the local day has: 96, or 92 / 100 on DST change days.'
       - name: is_complete_day
         description: True when generation exists for every quarter-hour of the local day (92, 96 or 100).
         data_tests: [not_null]
@@ -211,6 +306,22 @@ models:
               arguments:
                 to: ref('dim_time')
                 field: time_key
+      - name: hour_utc
+        description: Hour start (UTC).
+      - name: hour_local
+        description: Hour start in German local time (Europe/Berlin).
+      - name: local_date
+        description: German local calendar day (Europe/Berlin).
+      - name: local_hour
+        description: Hour of the day in German local time (0-23).
+      - name: local_weekday_name
+        description: Weekday name in English.
+      - name: is_weekend
+        description: Saturday or Sunday (local time).
+      - name: is_public_holiday_de
+        description: Nationwide German public holiday.
+      - name: avg_price_eur_mwh
+        description: Average day-ahead price DE-LU over the period (EUR/MWh).
       - name: min_price_eur_mwh
         description: Lowest price in the hour (always below 0 here).
         data_tests:
@@ -225,9 +336,27 @@ models:
               arguments:
                 min_value: 1
                 max_value: 4
+      - name: total_generation_mwh
+        description: Total public net generation, all production types (MWh).
+      - name: renewable_mwh
+        description: 'Generation from renewable sources: wind, solar, biomass, hydro, other renewables (MWh).'
       - name: renewable_share
         description: Renewable share of generation in that hour (0-1).
 
+      - name: solar_mwh
+        description: Solar generation in the hour (MWh).
+      - name: wind_mwh
+        description: Wind generation, onshore + offshore, in the hour (MWh).
+      - name: grid_load_mwh
+        description: 'Grid load: total consumption incl. grid losses (MWh).'
+      - name: residual_load_mwh
+        description: 'Residual load: grid load minus wind and solar generation (MWh); negative when wind and solar exceed demand.'
+      - name: shortwave_radiation_w_m2
+        description: Germany-wide solar radiation in the hour, capacity-weighted (W/m2).
+      - name: wind_speed_100m_kmh
+        description: Germany-wide wind speed at 100 m, capacity-weighted (km/h).
+      - name: cloud_cover_pct
+        description: Germany-wide cloud cover, capacity-weighted (%).
   - name: fact_installed_capacity
     description: >
       Installed capacity (MW) at the end of each month since 2020, per region (16 states
@@ -241,7 +370,12 @@ models:
       - name: month_key
         description: yyyyMM of the month; capacity is the state at month_end.
         data_tests: [not_null]
+      - name: month_start
+        description: First day of the month.
+      - name: month_end
+        description: 'Last day of the month: the capacity is the state at this date.'
       - name: region_key
+        description: Region (joins dim_region.region_key).
         data_tests:
           - not_null
           - relationships:
@@ -249,12 +383,15 @@ models:
                 to: ref('dim_region')
                 field: region_key
       - name: production_type_key
+        description: Production type (joins dim_production_type.production_type_key).
         data_tests:
           - not_null
           - relationships:
               arguments:
                 to: ref('dim_production_type')
                 field: production_type_key
+      - name: units
+        description: Number of operating units (small units counted individually).
       - name: installed_mw
         description: Installed net capacity at month end (MW).
         data_tests:
@@ -273,16 +410,37 @@ models:
       generation, renewable share and grid load, with Berlin local hour and a
       weekend/holiday flag. Feeds the dashboard's market and load charts.
     columns:
+      - name: hour_time_key
+        description: time_key of the hour's first quarter-hour (joins dim_time).
       - name: hour_utc
+        description: Hour start (UTC).
         data_tests: [unique, not_null]
+      - name: hour_local
+        description: Hour start in German local time (Europe/Berlin).
+      - name: local_date
+        description: German local calendar day (Europe/Berlin).
+      - name: local_hour
+        description: Hour of the day in German local time (0-23).
+      - name: is_weekend_or_holiday
+        description: Saturday, Sunday or a nationwide public holiday.
       - name: avg_price_eur_mwh
+        description: Average day-ahead price DE-LU over the period (EUR/MWh).
         data_tests:
           - not_null
           - dbt_expectations.expect_column_values_to_be_between:
               min_value: -500
               max_value: 4000
+      - name: min_price_eur_mwh
+        description: Lowest quarter-hour day-ahead price in the period (EUR/MWh).
+      - name: is_negative_hour
+        description: The hour's average price is below zero.
+      - name: total_generation_mwh
+        description: Total public net generation, all production types (MWh).
       - name: renewable_share
+        description: renewable_mwh / total_generation_mwh (0-1).
         data_tests:
           - dbt_expectations.expect_column_values_to_be_between:
               min_value: 0
               max_value: 1
+      - name: grid_load_mwh
+        description: 'Grid load: total consumption incl. grid losses (MWh).'

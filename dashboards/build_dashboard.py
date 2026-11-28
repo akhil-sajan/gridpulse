@@ -146,7 +146,8 @@ WHERE forecast_date >= date_sub(current_date(), 60) AND actual_mwh IS NOT NULL
         """
 SELECT
     round(avg(abs_pct_error), 1) AS mape_last_14_days,
-    max_by(round(forecast_mwh / 1000, 1), forecast_date) AS next_forecast_gwh
+    max(CASE WHEN forecast_date = date_add(current_date(), 1)
+             THEN round(forecast_mwh / 1000, 1) END) AS next_forecast_gwh
 FROM gold.fact_solar_forecast
 WHERE forecast_date >= date_sub(current_date(), 14)
 """,
@@ -413,7 +414,7 @@ PAGES = [
                 "kpi_solar_next",
                 "solar_forecast_kpis",
                 "next_forecast_gwh",
-                "Newest solar forecast (GWh, next day)",
+                "Solar forecast for tomorrow (GWh)",
                 (3, 17, 3, 3),
             ),
             chart(

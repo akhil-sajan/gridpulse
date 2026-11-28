@@ -34,6 +34,13 @@ resources:
             dependencies:
               - mlflow>=3.1,<4
               - scikit-learn>=1.4,<2
+        - environment_key: agent
+          spec:
+            environment_version: "2"
+            dependencies:
+              - mlflow>=3.1,<4
+              - openai>=1.40,<3
+              - databricks-sdk>=0.150
         - environment_key: dbt
           spec:
             environment_version: "2"
@@ -164,3 +171,28 @@ resources:
             parameters:
               - ${workspace.file_path}
               - ${var.catalog}
+        - task_key: diagnose_failure
+          # P6.7: runs only when something failed. The ops agent investigates with
+          # read-only tools, stores a diagnosis in ops.incident_reports and e-mails it,
+          # then ends with an error so the job run stays FAILED.
+          run_if: AT_LEAST_ONE_FAILED
+          depends_on:
+            - task_key: prepare_catalog
+            - task_key: ingest_smard
+            - task_key: ingest_open_meteo_archive
+            - task_key: extract_mastr
+            - task_key: refresh_pipeline
+            - task_key: reconcile_bronze
+            - task_key: check_kafka_bronze
+            - task_key: check_freshness_volume
+            - task_key: check_silver
+            - task_key: dbt_build
+            - task_key: score_solar
+          environment_key: agent
+          timeout_seconds: 900
+          spark_python_task:
+            python_file: ../src/agent/run_diagnosis.py
+            parameters:
+              - ${workspace.file_path}
+              - ${var.catalog}
+              - "{{job.run_id}}"

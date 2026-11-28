@@ -9,6 +9,10 @@ seed-paths: ["seeds"]
 test-paths: ["tests"]
 clean-targets: ["target", "dbt_packages"]
 
+# P6.6: keep every run's results in ops.dbt_results for the ops agent.
+on-run-end:
+  - "{{ log_run_results(results) }}"
+
 models:
   gridpulse:
     # Push model and column descriptions into Unity Catalog (Genie and the ops agent read them).

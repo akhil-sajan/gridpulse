@@ -1,0 +1,34 @@
+name: Run a Databricks job (manual)
+
+# Runs one of the manually started bundle jobs and prints its output:
+#   ml_train            P6.4 train, track and register the solar forecast
+#   agent_tools_check   P6.6 run every ops-agent tool against a real failed run
+
+on:
+  workflow_dispatch:
+    inputs:
+      job:
+        type: choice
+        options: [ml_train, agent_tools_check]
+        default: ml_train
+      target:
+        type: choice
+        options: [dev, prod]
+        default: dev
+
+permissions:
+  contents: read
+
+env:
+  DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
+  DATABRICKS_TOKEN: ${{ secrets.DATABRICKS_TOKEN }}
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: databricks/setup-cli@main
+      - name: Run ${{ inputs.job }} (${{ inputs.target }})
+        run: databricks bundle run ${{ inputs.job }} -t ${{ inputs.target }}

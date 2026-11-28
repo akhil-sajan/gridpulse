@@ -11,6 +11,22 @@ from statistics import median
 
 PASS, WARN, FAIL = "pass", "warn", "fail"
 
+# Freshness: table -> (expression that says when data arrived, "batch" or "stream" limit).
+# Shared by the daily check (src/setup/freshness_volume_check.py) and the ops agent.
+FRESHNESS_SOURCES = {
+    "bronze.smard_generation": ("_file_modified_at", "batch"),
+    "bronze.smard_prices": ("_file_modified_at", "batch"),
+    "bronze.openmeteo_archive": ("_file_modified_at", "batch"),
+    "bronze.openmeteo_forecast": ("_file_modified_at", "batch"),
+    "bronze.mastr_power_units_changes": ("_extracted_at", "batch"),
+    # Live stream: when the producer last sent anything (either transport).
+    "bronze.kafka_energy_generation": (
+        "cast(get_json_object(value, '$.produced_at') AS timestamp)",
+        "stream",
+    ),
+}
+DEFAULT_LIMITS_HOURS = {"batch": 26.0, "stream": 12.0}
+
 
 @dataclass(frozen=True)
 class Check:

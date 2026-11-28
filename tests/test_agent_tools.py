@@ -112,6 +112,10 @@ def test_get_run_error_known_failed_run():
     run = NS(
         run_name="[dev akhilsajant] gridpulse_refresh",
         start_time=1795706820000,
+        job_parameters=[
+            NS(name="stream_max_age_hours", value="0.25", default="12"),
+            NS(name="batch_max_age_hours", value="26", default="26"),
+        ],
         state=NS(result_state=NS(value="FAILED")),
         tasks=[
             task("ingest_smard", "SUCCESS", 1),
@@ -145,6 +149,7 @@ def test_get_run_error_known_failed_run():
     assert len(tasks["check_freshness_volume"]["trace_tail"]) == 500
     assert tasks["dbt_build"]["error"] is None  # skipped because upstream failed
     assert out["start_time"].startswith("2026-11-26")
+    assert out["non_default_parameters"] == ["stream_max_age_hours"]
 
 
 def test_get_recent_schema_changes_detects_added_removed_retyped():

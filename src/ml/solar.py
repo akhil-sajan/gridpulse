@@ -27,7 +27,10 @@ FEATURES = [
     "temperature_c",
     "day_of_year_sin",
     "day_of_year_cos",
+    "cf_recent",
 ]
+RECENT_DAYS = 28  # window of the recent-level feature
+RECENT_LAG = 2  # the newest day it may use is two days before the forecast day
 TARGET = "solar_capacity_factor"
 TRAIN_END = pd.Timestamp("2024-12-31")
 TEST_YEAR = 2025
@@ -50,7 +53,21 @@ def prepare(df: pd.DataFrame) -> pd.DataFrame:
         if col != "local_date":
             out[col] = pd.to_numeric(out[col], errors="raise").astype("float64")
     out["local_date"] = pd.to_datetime(out["local_date"])
-    return out.sort_values("local_date").reset_index(drop=True)
+    out = out.sort_values("local_date").reset_index(drop=True)
+    return add_recent_level(out)
+
+
+def add_recent_level(df: pd.DataFrame) -> pd.DataFrame:
+    """cf_recent: mean capacity factor of the 28 days ending two days before each day.
+
+    The share of solar that reaches the public grid per installed MW drifts over the
+    years (more self-consumed rooftop power, more curtailment at negative prices). This
+    feature tells the model the current level; it only uses days that are already
+    published when the forecast is made (no look-ahead). First weeks: NaN, which the
+    gradient-boosting model handles natively."""
+    cf = df.set_index("local_date")[TARGET].asfreq("D")
+    recent = cf.shift(RECENT_LAG).rolling(RECENT_DAYS, min_periods=RECENT_DAYS // 2).mean()
+    return df.assign(cf_recent=df["local_date"].map(recent).to_numpy())
 
 
 def split(df: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:

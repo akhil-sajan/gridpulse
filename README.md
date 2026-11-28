@@ -112,6 +112,10 @@ A daily forecast of Germany's solar generation from the weather: scikit-learn gr
 
 ![Daily solar generation 2025: forecast vs actual](docs/img/solar_forecast_2025.png)
 
+**Daily scoring:** every morning the job builds day-ahead features from the last weather forecast issued before each day, scores them with the `champion` model into `gold.fact_solar_forecast`, and fills in the actual output once a day is complete. First week live (22–27 Nov 2026): **14.1 % MAPE**.
+
+![Day-ahead solar forecast vs actual on the dashboard](docs/img/dashboard_solar_forecast.png)
+
 ### Compute usage and cost
 
 From `ops.rpt_compute_usage_daily`, a dbt view over Databricks' system tables (`system.billing.usage`, `list_prices`, `system.lakeflow.*`). Free Edition bills nothing; the dollar figures are what the same usage would cost at **list price** on a paid plan.

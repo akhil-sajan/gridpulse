@@ -53,7 +53,7 @@
       "name": "solar_forecast_kpis",
       "displayName": "Solar forecast accuracy",
       "queryLines": [
-        "SELECT\n    round(avg(abs_pct_error), 1) AS mape_last_14_days,\n    max_by(round(forecast_mwh / 1000, 1), forecast_date) AS next_forecast_gwh\nFROM gold.fact_solar_forecast\nWHERE forecast_date >= date_sub(current_date(), 14)\n"
+        "SELECT\n    round(avg(abs_pct_error), 1) AS mape_last_14_days,\n    max(CASE WHEN forecast_date = date_add(current_date(), 1)\n             THEN round(forecast_mwh / 1000, 1) END) AS next_forecast_gwh\nFROM gold.fact_solar_forecast\nWHERE forecast_date >= date_sub(current_date(), 14)\n"
       ]
     },
     {
@@ -808,12 +808,12 @@
               "encodings": {
                 "value": {
                   "fieldName": "next_forecast_gwh",
-                  "displayName": "Newest solar forecast (GWh, next day)"
+                  "displayName": "Solar forecast for tomorrow (GWh)"
                 }
               },
               "frame": {
                 "showTitle": true,
-                "title": "Newest solar forecast (GWh, next day)"
+                "title": "Solar forecast for tomorrow (GWh)"
               }
             }
           },

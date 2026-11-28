@@ -10,7 +10,16 @@ models:
           arguments:
             combination_of_columns: [month_start, region_code, series_name]
     columns:
+      - name: month_start
+        description: First day of the month (capacity counted at month end).
+      - name: region_code
+        description: de_<state> for a federal state, de_awz for the offshore zone, de for Germany.
+      - name: series_name
+        description: SMARD production type / series, e.g. solar, wind_onshore, lignite (snake_case).
+      - name: units
+        description: Operating units at month end.
       - name: installed_mw
+        description: Installed net capacity at month end (MW).
         data_tests:
           - not_null
           - dbt_expectations.expect_column_values_to_be_between:
@@ -19,16 +28,32 @@ models:
       - name: small_units_mw
         description: Part of installed_mw that comes from units below 100 kW.
 
+      - name: simulated_mw
+        description: Part whose state comes from the change simulator (MW).
   - name: int_weather_national
     description: >
       Germany-wide hourly weather: radiation and cloud cover weighted by solar capacity,
       wind speed by onshore wind capacity per state and month; temperature a plain average.
     columns:
+      - name: region_code
+        description: Always 'de' (Germany).
       - name: ts_utc
+        description: Hour start (UTC).
         data_tests: [unique, not_null]
+      - name: shortwave_radiation
+        description: Shortwave (solar) radiation at the surface, hourly mean (W/m2). Weighted by solar capacity per state.
+      - name: cloud_cover
+        description: Total cloud cover, hourly mean (%). Weighted by solar capacity.
+      - name: wind_speed_100m
+        description: Wind speed at 100 m (hub height), hourly mean (km/h). Weighted by wind capacity.
+      - name: temperature_2m
+        description: Air temperature at 2 m (deg C). Plain mean of the state points.
       - name: n_locations
+        description: State points with data in that hour (up to 16).
         data_tests:
           - dbt_expectations.expect_column_values_to_be_between:
               arguments:
                 min_value: 1
                 max_value: 16
+      - name: _source_loaded_at
+        description: When the newest source file behind this row was written to the landing volume (UTC); drives incremental loads.

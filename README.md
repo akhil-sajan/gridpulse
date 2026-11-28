@@ -230,6 +230,15 @@ From `ops.rpt_compute_usage_daily`, a dbt view over Databricks' system tables (`
 - **Steady state is far lower:** a normal day is one scheduled refresh (pipeline + dbt) plus eight forecast runs; 28 Nov, with that run plus one deploy run, used 2.5 DBU. So running GridPulse costs roughly **1–2 DBU per day, about 30–60 DBU (~$12–25 at list price) per month**, to be confirmed with December's data.
 - **The SQL warehouse costs about twice as much per DBU as jobs compute** (~$0.70 vs ~$0.35). Slim CI (only changed models) and triggered pipelines instead of continuous ones are the main levers that keep it low.
 
+## Data dictionary
+
+Every table and column is described once, in the dbt YAML, and the descriptions are published in three places:
+- **Unity Catalog** comments (so Genie and the Catalog Explorer show them): dbt's `persist_docs` for dbt models; the Lakeflow tables and the forecast table set them from their own code.
+- **[Data dictionary](docs/data_dictionary.md)**: 26 tables, 246 columns, as one Markdown page.
+- **[dbt docs site](https://akhil-sajan.github.io/gridpulse/)**: models, columns, tests, SQL and lineage, rebuilt on every dbt change.
+
+CI fails if a column that exists in Unity Catalog has no description, or if the Markdown page is out of date.
+
 ## Data lineage (dbt)
 
 Silver tables (green) flow through staging views into the gold star schema and the answer tables:
@@ -280,7 +289,7 @@ dashboards/         AI/BI dashboard as code
 genie/              Genie space as code + benchmark
 tests/              pytest suite and the agent's failure scenarios
 infra/terraform/    AWS: S3 landing bucket, IAM, budget
-docs/               Design decisions, images
+docs/               Design decisions, data dictionary, images
 ```
 
 ## Data sources and licenses

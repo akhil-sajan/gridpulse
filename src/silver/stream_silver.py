@@ -40,6 +40,7 @@ _root = spark.conf.get("gridpulse.repo_root", "")
 if _root and _root not in sys.path:
     sys.path.insert(0, _root)
 
+from src.utils.gold_docs import schema_ddl  # noqa: E402
 from src.utils.transforms import (  # noqa: E402
     all_pass,
     dedup_events,
@@ -126,6 +127,7 @@ def stream_meter_readings():
         "(kWh), from the deduplicated stream. Replaying the same data again does not "
         "change these totals."
     ),
+    schema=schema_ddl("fact_meter_consumption_30min"),  # column comments (P7.2)
     table_properties={"quality": "gold"},
 )
 def fact_meter_consumption_30min():

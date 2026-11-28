@@ -13,10 +13,13 @@ models:
         description: German local day (Europe/Berlin).
         data_tests: [unique, not_null]
       - name: day_of_year
+        description: Day of the year (1-366).
         data_tests: [not_null]
       - name: day_of_year_sin
+        description: 'sin(2 pi day_of_year / 365.25): season as a smooth cycle (with day_of_year_cos).'
         data_tests: [not_null]
       - name: day_of_year_cos
+        description: 'cos(2 pi day_of_year / 365.25): season as a smooth cycle (with day_of_year_sin).'
         data_tests: [not_null]
       - name: radiation_wh_m2
         description: Shortwave radiation over the day (Wh/m2), weighted by solar capacity per state.
@@ -26,8 +29,10 @@ models:
               min_value: 0
               max_value: 10000
       - name: radiation_peak_w_m2
+        description: Highest hourly shortwave radiation of the day (W/m2), capacity-weighted.
         data_tests: [not_null]
       - name: cloud_cover_pct
+        description: Mean cloud cover over all hours of the day (%), capacity-weighted.
         data_tests:
           - not_null
           - dbt_expectations.expect_column_values_to_be_between:
@@ -37,8 +42,10 @@ models:
         description: Mean cloud cover over the hours with sunlight.
         data_tests: [not_null]
       - name: daylight_hours
+        description: Hours of the day with shortwave radiation > 0.
         data_tests: [not_null]
       - name: temperature_c
+        description: Mean air temperature at 2 m over the day (deg C).
         data_tests: [not_null]
       - name: solar_capacity_mw
         description: Installed solar capacity at the end of the previous month (MW).
@@ -53,6 +60,7 @@ models:
           - dbt_expectations.expect_column_values_to_be_between:
               min_value: 0
       - name: solar_capacity_factor
+        description: 'solar_mwh / (solar_capacity_mw x 24 h): output per installed MW (0-1); what the model predicts.'
         data_tests:
           - not_null
           - dbt_expectations.expect_column_values_to_be_between:
@@ -66,17 +74,33 @@ models:
       same columns as features_solar_daily (without the target).
     columns:
       - name: forecast_date
+        description: German local day to forecast.
         data_tests: [unique, not_null]
       - name: issued_at
         description: Fetch time (UTC) of the forecast used; always before the day starts.
         data_tests: [not_null]
+      - name: day_of_year
+        description: Day of the year (1-366).
+      - name: day_of_year_sin
+        description: 'sin(2 pi day_of_year / 365.25): season as a smooth cycle (with day_of_year_cos).'
+      - name: day_of_year_cos
+        description: 'cos(2 pi day_of_year / 365.25): season as a smooth cycle (with day_of_year_sin).'
       - name: radiation_wh_m2
+        description: Forecast shortwave radiation over the day (Wh/m2), capacity-weighted.
         data_tests: [not_null]
+      - name: radiation_peak_w_m2
+        description: Forecast highest hourly shortwave radiation of the day (W/m2), capacity-weighted.
       - name: cloud_cover_pct
+        description: Forecast mean cloud cover over all hours of the day (%), capacity-weighted.
         data_tests: [not_null]
       - name: cloud_cover_daylight_pct
+        description: 'Forecast mean cloud cover over the hours with sunlight (%): matters more for solar than night-time cloud.'
         data_tests: [not_null]
+      - name: daylight_hours
+        description: Hours of the day with shortwave radiation > 0.
       - name: temperature_c
+        description: Forecast mean air temperature at 2 m over the day (deg C).
         data_tests: [not_null]
       - name: solar_capacity_mw
+        description: Installed solar capacity at the end of the month before the forecast day (MW).
         data_tests: [not_null]

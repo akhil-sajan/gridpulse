@@ -93,3 +93,12 @@ def test_recent_level_uses_only_days_known_before():
     changed.loc[i - 1 : i, "solar_capacity_factor"] = 0.99
     assert solar.prepare(changed)["cf_recent"].iloc[i] == pytest.approx(df["cf_recent"].iloc[i])
     assert df["cf_recent"].iloc[:10].isna().all()
+
+
+def test_recent_level_reaches_days_after_the_history():
+    df = solar.prepare(synthetic(days=100))
+    cf = df.set_index("local_date")[solar.TARGET]
+    tomorrow = df["local_date"].max() + pd.Timedelta(days=1)
+    level = solar.recent_level(cf, tomorrow)
+    # tomorrow's level = the 28 days ending two days before tomorrow
+    assert level[tomorrow] == pytest.approx(cf.iloc[-29:-1].mean())

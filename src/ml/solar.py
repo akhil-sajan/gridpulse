@@ -65,9 +65,17 @@ def add_recent_level(df: pd.DataFrame) -> pd.DataFrame:
     feature tells the model the current level; it only uses days that are already
     published when the forecast is made (no look-ahead). First weeks: NaN, which the
     gradient-boosting model handles natively."""
-    cf = df.set_index("local_date")[TARGET].asfreq("D")
-    recent = cf.shift(RECENT_LAG).rolling(RECENT_DAYS, min_periods=RECENT_DAYS // 2).mean()
+    recent = recent_level(df.set_index("local_date")[TARGET], df["local_date"].max())
     return df.assign(cf_recent=df["local_date"].map(recent).to_numpy())
+
+
+def recent_level(cf: pd.Series, until: pd.Timestamp) -> pd.Series:
+    """cf_recent for every day up to ``until`` (which may lie after the last known day,
+    e.g. tomorrow), from a series of daily capacity factors indexed by date."""
+    cf = cf.sort_index()
+    days = pd.date_range(cf.index.min(), max(pd.Timestamp(until), cf.index.max()), freq="D")
+    cf = cf.reindex(days)
+    return cf.shift(RECENT_LAG).rolling(RECENT_DAYS, min_periods=RECENT_DAYS // 2).mean()
 
 
 def split(df: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:

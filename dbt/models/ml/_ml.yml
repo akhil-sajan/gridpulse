@@ -58,3 +58,25 @@ models:
           - dbt_expectations.expect_column_values_to_be_between:
               min_value: 0
               max_value: 1
+
+  - name: features_solar_forecast
+    description: >
+      Day-ahead features for the solar forecast (P6.5): one row per German local day,
+      built from the newest Open-Meteo forecast issued before that day started, with the
+      same columns as features_solar_daily (without the target).
+    columns:
+      - name: forecast_date
+        data_tests: [unique, not_null]
+      - name: issued_at
+        description: Fetch time (UTC) of the forecast used; always before the day starts.
+        data_tests: [not_null]
+      - name: radiation_wh_m2
+        data_tests: [not_null]
+      - name: cloud_cover_pct
+        data_tests: [not_null]
+      - name: cloud_cover_daylight_pct
+        data_tests: [not_null]
+      - name: temperature_c
+        data_tests: [not_null]
+      - name: solar_capacity_mw
+        data_tests: [not_null]

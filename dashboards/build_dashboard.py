@@ -129,6 +129,28 @@ WHERE local_date >= add_months(current_date(), -12)
 GROUP BY 1, 2
 """,
     ),
+    "solar_forecast": (
+        "Day-ahead solar forecast vs actual, last 60 days and next days",
+        """
+SELECT forecast_date, 'Forecast' AS series, round(forecast_mwh / 1000, 1) AS gwh
+FROM gold.fact_solar_forecast
+WHERE forecast_date >= date_sub(current_date(), 60)
+UNION ALL
+SELECT forecast_date, 'Actual' AS series, round(actual_mwh / 1000, 1) AS gwh
+FROM gold.fact_solar_forecast
+WHERE forecast_date >= date_sub(current_date(), 60) AND actual_mwh IS NOT NULL
+""",
+    ),
+    "solar_forecast_kpis": (
+        "Solar forecast accuracy",
+        """
+SELECT
+    round(avg(abs_pct_error), 1) AS mape_last_14_days,
+    max_by(round(forecast_mwh / 1000, 1), forecast_date) AS next_forecast_gwh
+FROM gold.fact_solar_forecast
+WHERE forecast_date >= date_sub(current_date(), 14)
+""",
+    ),
     "market_kpis": (
         "Market figures this year",
         """
@@ -379,6 +401,30 @@ PAGES = [
                 ("avg_price_eur_mwh", Q, "EUR/MWh"),
                 ("day_type", C, "Day"),
                 (3, 9, 3, 8),
+            ),
+            counter(
+                "kpi_solar_mape",
+                "solar_forecast_kpis",
+                "mape_last_14_days",
+                "Solar forecast error, last 14 days (MAPE %)",
+                (0, 17, 3, 3),
+            ),
+            counter(
+                "kpi_solar_next",
+                "solar_forecast_kpis",
+                "next_forecast_gwh",
+                "Newest solar forecast (GWh, next day)",
+                (3, 17, 3, 3),
+            ),
+            chart(
+                "solar_fc",
+                "solar_forecast",
+                "line",
+                "Solar generation: day-ahead forecast vs actual (GWh per day)",
+                ("forecast_date", T, "Day"),
+                ("gwh", Q, "GWh"),
+                ("series", C, ""),
+                (0, 20, 6, 7),
             ),
         ],
     ),

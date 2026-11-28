@@ -90,7 +90,9 @@ def get_failed_checks(sql: Sql, since_ts: str, limit: int = 30) -> dict:
 
 def get_run_error(w, run_id: int, max_chars: int = 2000) -> dict:
     """Why a Databricks job run failed: for every task that did not succeed, its name,
-    state, error message and the end of its stack trace.
+    state, error message and the end of its stack trace. Also the run's job parameters
+    next to their defaults: a non-default value (e.g. a stricter freshness limit set for
+    a test) can explain an alarm by itself.
 
     ``run_id`` is the job run id (from the failure email or the Jobs UI). Returns
     ``{"job_name", "state", "start_time", "failed_tasks": [{task, state, error,
@@ -121,8 +123,16 @@ def get_run_error(w, run_id: int, max_chars: int = 2000) -> dict:
             if logs and (not out.error or out.error.startswith(GENERIC_ERRORS)):
                 entry["output_tail"] = clean(logs)[-max_chars:]
         failed.append(entry)
+    params = {
+        p.name: {"value": p.value, "default": p.default}
+        for p in (getattr(run, "job_parameters", None) or [])
+    }
     return {
         "job_name": run.run_name,
+        "job_parameters": params,
+        "non_default_parameters": sorted(
+            n for n, p in params.items() if p["value"] is not None and p["value"] != p["default"]
+        ),
         "state": run.state.result_state.value if run.state and run.state.result_state else None,
         "start_time": dt.datetime.fromtimestamp(run.start_time / 1000, dt.UTC).isoformat()
         if run.start_time

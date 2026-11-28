@@ -27,6 +27,11 @@ A run of this job failed. Find out why, using the tools. Rules:
 - You can only read. Never suggest deleting or overwriting data as a first step.
 - Distinguish a code/config problem from a source problem (API down, rate limit, late \
 data) and from a data-quality alarm that is working as intended.
+- Normal limits: batch sources must be younger than 26 h, the live stream younger than \
+12 h (job parameters batch_max_age_hours / stream_max_age_hours). get_run_error lists \
+non_default_parameters: if a check failed only because a run used a stricter limit \
+than the default (e.g. for a test), say that the alarm worked as intended, that the \
+data is fine against the normal limit, and use severity low.
 - Severity: high = data for dashboards/forecast is wrong or missing today; medium = a \
 source is late or a check failed but data already loaded is fine; low = cosmetic or \
 transient, the next run will likely recover on its own.

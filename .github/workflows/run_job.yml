@@ -3,6 +3,7 @@ name: Run a Databricks job (manual)
 # Runs one of the manually started bundle jobs and prints its output:
 #   ml_train            P6.4 train, track and register the solar forecast
 #   agent_tools_check   P6.6 run every ops-agent tool against a real failed run
+#   agent_email_check   P6.7 send a test e-mail through Gmail SMTP
 #   bronze_refresh      the daily job, e.g. with params "stream_max_age_hours=0.25" to
 #                       make the freshness check fail on purpose (P5.2 / P6.7 tests)
 
@@ -11,7 +12,7 @@ on:
     inputs:
       job:
         type: choice
-        options: [ml_train, agent_tools_check, bronze_refresh]
+        options: [ml_train, agent_tools_check, agent_email_check, bronze_refresh]
         default: ml_train
       params:
         description: Job parameters, e.g. stream_max_age_hours=0.25 (optional)

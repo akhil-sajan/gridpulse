@@ -49,10 +49,24 @@ def send_email(w: WorkspaceClient, subject: str, body: str) -> None:
     msg = EmailMessage()
     msg["From"], msg["To"], msg["Subject"] = user, user, subject
     msg.set_content(body)
-    with smtplib.SMTP("smtp.gmail.com", 587, timeout=30) as smtp:
-        smtp.starttls()
-        smtp.login(user, secret(w, "smtp_password"))
-        smtp.send_message(msg)
+    password = secret(w, "smtp_password")
+    errors = []
+    # STARTTLS on 587 first, then implicit TLS on 465 (some networks only allow one).
+    for port in (587, 465):
+        try:
+            if port == 465:
+                with smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=30) as smtp:
+                    smtp.login(user, password)
+                    smtp.send_message(msg)
+            else:
+                with smtplib.SMTP("smtp.gmail.com", 587, timeout=30) as smtp:
+                    smtp.starttls()
+                    smtp.login(user, password)
+                    smtp.send_message(msg)
+            return
+        except (OSError, smtplib.SMTPException) as exc:
+            errors.append(f"port {port}: {type(exc).__name__}: {exc}")
+    raise RuntimeError("; ".join(errors))
 
 
 def main() -> int:
@@ -142,7 +156,8 @@ def main() -> int:
 
     print(f"{subject}\n\n{body}\nmodel: {used_model}, e-mail sent: {sent}")
     # Keep the job run FAILED (a succeeding last task would otherwise mark it successful).
-    raise SystemExit(f"job run {job_run_id} failed; diagnosis sent: {diagnosis.what_failed}")
+    outcome = "diagnosis e-mailed" if sent else "diagnosis stored (e-mail failed)"
+    raise SystemExit(f"job run {job_run_id} failed; {outcome}: {diagnosis.what_failed}")
 
 
 if __name__ == "__main__":

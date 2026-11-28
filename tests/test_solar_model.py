@@ -10,6 +10,8 @@ pytest.importorskip("sklearn")
 
 from src.ml import solar  # noqa: E402
 
+TARGET_COL = solar.TARGET
+
 
 def synthetic(days: int = 6 * 365, seed: int = 0) -> pd.DataFrame:
     rng = np.random.default_rng(seed)
@@ -54,7 +56,7 @@ def test_baseline_is_last_years_factor_times_todays_capacity():
 
 
 def test_model_beats_baseline_on_weather_driven_data():
-    df = synthetic()
+    df = solar.prepare(synthetic())
     train, test = solar.split(df)
     model = solar.train(train)
     m = solar.score(test["solar_mwh"], solar.predict_mwh(model, test))
@@ -77,3 +79,17 @@ def test_prepare_turns_spark_decimals_into_floats():
     _, test = solar.split(prepared)
     assert len(test) > 300  # most of 2025
     assert solar.baseline(prepared, test).notna().all()  # the job's crash: float * Decimal
+
+
+def test_recent_level_uses_only_days_known_before():
+    df = solar.prepare(synthetic(days=120))
+    i = 60
+    window = df[TARGET_COL].iloc[
+        i - solar.RECENT_LAG - solar.RECENT_DAYS + 1 : i - solar.RECENT_LAG + 1
+    ]
+    assert df["cf_recent"].iloc[i] == pytest.approx(window.mean())
+    # changing the day itself or the day before must not change its feature
+    changed = synthetic(days=120)
+    changed.loc[i - 1 : i, "solar_capacity_factor"] = 0.99
+    assert solar.prepare(changed)["cf_recent"].iloc[i] == pytest.approx(df["cf_recent"].iloc[i])
+    assert df["cf_recent"].iloc[:10].isna().all()

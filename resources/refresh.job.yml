@@ -28,6 +28,12 @@ resources:
               - requests>=2.32,<3
               - pyyaml>=6,<7
               - databricks-sdk>=0.40
+        - environment_key: ml
+          spec:
+            environment_version: "2"
+            dependencies:
+              - mlflow>=3.1,<4
+              - scikit-learn>=1.4,<2
         - environment_key: dbt
           spec:
             environment_version: "2"
@@ -145,3 +151,16 @@ resources:
             commands:
               - dbt deps
               - dbt build
+        - task_key: score_solar
+          # P6.5: tomorrow's solar forecast from the champion model and the newest weather
+          # forecast; fills in yesterday's actual and error. After dbt_build, which builds
+          # the day-ahead features.
+          depends_on:
+            - task_key: dbt_build
+          environment_key: ml
+          timeout_seconds: 1200
+          spark_python_task:
+            python_file: ../src/ml/score_solar.py
+            parameters:
+              - ${workspace.file_path}
+              - ${var.catalog}

@@ -43,6 +43,20 @@
       ]
     },
     {
+      "name": "solar_forecast",
+      "displayName": "Day-ahead solar forecast vs actual, last 60 days and next days",
+      "queryLines": [
+        "SELECT forecast_date, 'Forecast' AS series, round(forecast_mwh / 1000, 1) AS gwh\nFROM gold.fact_solar_forecast\nWHERE forecast_date >= date_sub(current_date(), 60)\nUNION ALL\nSELECT forecast_date, 'Actual' AS series, round(actual_mwh / 1000, 1) AS gwh\nFROM gold.fact_solar_forecast\nWHERE forecast_date >= date_sub(current_date(), 60) AND actual_mwh IS NOT NULL\n"
+      ]
+    },
+    {
+      "name": "solar_forecast_kpis",
+      "displayName": "Solar forecast accuracy",
+      "queryLines": [
+        "SELECT\n    round(avg(abs_pct_error), 1) AS mape_last_14_days,\n    max_by(round(forecast_mwh / 1000, 1), forecast_date) AS next_forecast_gwh\nFROM gold.fact_solar_forecast\nWHERE forecast_date >= date_sub(current_date(), 14)\n"
+      ]
+    },
+    {
       "name": "market_kpis",
       "displayName": "Market figures this year",
       "queryLines": [
@@ -728,6 +742,151 @@
             "y": 9,
             "width": 3,
             "height": 8
+          }
+        },
+        {
+          "widget": {
+            "name": "kpi_solar_mape",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "solar_forecast_kpis",
+                  "fields": [
+                    {
+                      "name": "mape_last_14_days",
+                      "expression": "`mape_last_14_days`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "mape_last_14_days",
+                  "displayName": "Solar forecast error, last 14 days (MAPE %)"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Solar forecast error, last 14 days (MAPE %)"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 17,
+            "width": 3,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "kpi_solar_next",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "solar_forecast_kpis",
+                  "fields": [
+                    {
+                      "name": "next_forecast_gwh",
+                      "expression": "`next_forecast_gwh`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "next_forecast_gwh",
+                  "displayName": "Newest solar forecast (GWh, next day)"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Newest solar forecast (GWh, next day)"
+              }
+            }
+          },
+          "position": {
+            "x": 3,
+            "y": 17,
+            "width": 3,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "solar_fc",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "solar_forecast",
+                  "fields": [
+                    {
+                      "name": "forecast_date",
+                      "expression": "`forecast_date`"
+                    },
+                    {
+                      "name": "gwh",
+                      "expression": "`gwh`"
+                    },
+                    {
+                      "name": "series",
+                      "expression": "`series`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "line",
+              "encodings": {
+                "x": {
+                  "fieldName": "forecast_date",
+                  "scale": {
+                    "type": "temporal"
+                  },
+                  "displayName": "Day"
+                },
+                "y": {
+                  "fieldName": "gwh",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "GWh"
+                },
+                "color": {
+                  "fieldName": "series",
+                  "scale": {
+                    "type": "categorical"
+                  },
+                  "displayName": ""
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Solar generation: day-ahead forecast vs actual (GWh per day)"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 20,
+            "width": 6,
+            "height": 7
           }
         }
       ],

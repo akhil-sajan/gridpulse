@@ -1,0 +1,25 @@
+# P6.6: runs every ops-agent tool against a real failed run of the daily job (manual).
+resources:
+  jobs:
+    agent_tools_check:
+      name: gridpulse_agent_tools_check
+      max_concurrent_runs: 1
+      parameters:
+        - name: run_id
+          default: ""
+      environments:
+        - environment_key: tools
+          spec:
+            environment_version: "2"
+            dependencies:
+              - databricks-sdk>=0.150
+      tasks:
+        - task_key: check_tools
+          environment_key: tools
+          timeout_seconds: 900
+          spark_python_task:
+            python_file: ../src/agent/tools_check.py
+            parameters:
+              - ${workspace.file_path}
+              - ${var.catalog}
+              - "{{job.parameters.run_id}}"

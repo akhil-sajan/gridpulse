@@ -30,19 +30,9 @@ if repo_root and repo_root not in sys.path:
 
 from src.utils import dq  # noqa: E402
 
-# table -> (timestamp column that says when data arrived, freshness limit in hours)
-FRESHNESS = {
-    "bronze.smard_generation": ("_file_modified_at", batch_max),
-    "bronze.smard_prices": ("_file_modified_at", batch_max),
-    "bronze.openmeteo_archive": ("_file_modified_at", batch_max),
-    "bronze.openmeteo_forecast": ("_file_modified_at", batch_max),
-    "bronze.mastr_power_units_changes": ("_extracted_at", batch_max),
-    # Live stream: when the producer last sent anything (either transport).
-    "bronze.kafka_energy_generation": (
-        "cast(get_json_object(value, '$.produced_at') AS timestamp)",
-        stream_max,
-    ),
-}
+# table -> (timestamp expression, freshness limit in hours); sources shared with the agent
+limits = {"batch": batch_max, "stream": stream_max}
+FRESHNESS = {t: (expr, limits[kind]) for t, (expr, kind) in dq.FRESHNESS_SOURCES.items()}
 # table -> expression giving the data day of each row (the day the values describe).
 VOLUME = {
     "silver.smard_generation": "local_date",

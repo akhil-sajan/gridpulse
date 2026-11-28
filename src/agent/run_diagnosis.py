@@ -1,26 +1,25 @@
 """Diagnose a failed run of the daily job (P6.7). Databricks job task.
 
-    run_diagnosis.py <repo_root> <catalog> <job_run_id> [model ...]
+    run_diagnosis.py <repo_root> <catalog> <job_run_id> <email_job_id> [model ...]
 
 Runs as the last task of gridpulse_refresh with ``run_if: AT_LEAST_ONE_FAILED``:
 1. the ops agent (src/agent/ops_agent.py) investigates with the read-only tools,
    traced in MLflow (experiment /Users/<me>/gridpulse_ops_agent),
 2. the diagnosis is appended to ``ops.incident_reports``,
-3. it is e-mailed (Gmail SMTP, credentials from the secret scope ``gridpulse``:
-   ``smtp_user``, ``smtp_password``),
+3. it is e-mailed: the task starts the job gridpulse_incident_email, whose SQL alert
+   reads the newest report and e-mails it (serverless compute can't send mail itself;
+   SMTP ports are blocked on Free Edition),
 4. the task then exits with an error on purpose, so the job run stays FAILED and the
    normal failure e-mail is still sent.
 """
 
 from __future__ import annotations
 
-import base64
-import smtplib
 import sys
-from email.message import EmailMessage
 
 repo_root, catalog, job_run_id = sys.argv[1], sys.argv[2], int(sys.argv[3])
-MODELS = [m for m in sys.argv[4:] if m] or [
+EMAIL_JOB_ID = int(sys.argv[4]) if len(sys.argv) > 4 and sys.argv[4] else None
+MODELS = [m for m in sys.argv[5:] if m] or [
     "databricks-gpt-oss-120b",
     "databricks-meta-llama-3-3-70b-instruct",
 ]
@@ -37,36 +36,12 @@ from src.agent.tools.sql import Sql  # noqa: E402
 
 spark = SparkSession.builder.getOrCreate()
 WAREHOUSE = "Serverless Starter Warehouse"
-SCOPE = "gridpulse"
 
 
-def secret(w: WorkspaceClient, key: str) -> str:
-    return base64.b64decode(w.secrets.get_secret(SCOPE, key).value).decode()
-
-
-def send_email(w: WorkspaceClient, subject: str, body: str) -> None:
-    user = secret(w, "smtp_user")
-    msg = EmailMessage()
-    msg["From"], msg["To"], msg["Subject"] = user, user, subject
-    msg.set_content(body)
-    password = secret(w, "smtp_password")
-    errors = []
-    # STARTTLS on 587 first, then implicit TLS on 465 (some networks only allow one).
-    for port in (587, 465):
-        try:
-            if port == 465:
-                with smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=30) as smtp:
-                    smtp.login(user, password)
-                    smtp.send_message(msg)
-            else:
-                with smtplib.SMTP("smtp.gmail.com", 587, timeout=30) as smtp:
-                    smtp.starttls()
-                    smtp.login(user, password)
-                    smtp.send_message(msg)
-            return
-        except (OSError, smtplib.SMTPException) as exc:
-            errors.append(f"port {port}: {type(exc).__name__}: {exc}")
-    raise RuntimeError("; ".join(errors))
+def send_email(w: WorkspaceClient, email_job_id: int) -> None:
+    """Start the incident e-mail job: its SQL alert reads the newest report from
+    ops.incident_reports and e-mails it (serverless compute can't send mail itself)."""
+    w.jobs.run_now(job_id=email_job_id)
 
 
 def main() -> int:
@@ -119,13 +94,6 @@ def main() -> int:
         )
 
     subject, body = ops_agent.email_text(diagnosis, job_name, run_url)
-    try:
-        send_email(w, subject, body)
-        sent = True
-    except Exception as exc:  # noqa: BLE001 - the report is still stored
-        sent = False
-        print(f"e-mail not sent: {type(exc).__name__}: {exc}")
-
     spark.sql(
         f"""CREATE TABLE IF NOT EXISTS {catalog}.ops.incident_reports (
             reported_at TIMESTAMP, job_run_id BIGINT, job_name STRING, severity STRING,
@@ -138,7 +106,7 @@ def main() -> int:
         "job_run_id": job_run_id,
         "job_name": job_name,
         "model": used_model,
-        "email_sent": sent,
+        "email_sent": EMAIL_JOB_ID is not None,
     }
     spark.createDataFrame([row]).selectExpr(
         "current_timestamp() AS reported_at",
@@ -153,6 +121,14 @@ def main() -> int:
         "tool_calls",
         "email_sent",
     ).write.mode("append").saveAsTable(f"{catalog}.ops.incident_reports")
+
+    sent = False
+    if EMAIL_JOB_ID is not None:
+        try:
+            send_email(w, EMAIL_JOB_ID)
+            sent = True
+        except Exception as exc:  # noqa: BLE001 - the report is stored either way
+            print(f"e-mail job not started: {type(exc).__name__}: {exc}")
 
     print(f"{subject}\n\n{body}\nmodel: {used_model}, e-mail sent: {sent}")
     # Keep the job run FAILED (a succeeding last task would otherwise mark it successful).

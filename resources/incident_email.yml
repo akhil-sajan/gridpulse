@@ -23,6 +23,10 @@ resources:
         empty_result_state: OK
         notification:
           notify_on_ok: false
+          # Email on EVERY evaluation that finds a report. With the default (0) the alert
+          # only emails when it first becomes TRIGGERED, so after the first incident it
+          # stayed TRIGGERED and later diagnoses were never sent (30 Nov 2026).
+          retrigger_seconds: 1
           subscriptions:
             - user_email: ${workspace.current_user.userName}
       custom_summary: "[GridPulse] ops agent diagnosis: {{QUERY_RESULT_VALUE}}"

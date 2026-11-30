@@ -47,10 +47,13 @@ national_hourly AS (
         avg(f.temperature_2m) AS temperature
     FROM forecast AS f
     INNER JOIN issue AS i ON f.forecast_date = i.forecast_date AND f.fetched_at = i.fetched_at
+    -- Weights from the month before the forecast day, like solar_capacity_mw below: a
+    -- day-ahead forecast only knows last month's capacity, and the current month has no
+    -- capacity row yet (on 1 Dec every hour had no weight and the features were NULL).
     LEFT JOIN weights AS w
         ON
             f.region_code = w.region_code
-            AND cast(date_trunc('MM', f.ts_utc) AS DATE) = w.month_start
+            AND w.month_start = add_months(cast(date_trunc('MM', f.forecast_date) AS DATE), -1)
     GROUP BY 1, 2, 3
 ),
 

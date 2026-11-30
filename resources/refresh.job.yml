@@ -178,6 +178,9 @@ resources:
           run_if: AT_LEAST_ONE_FAILED
           # It fails on purpose after reporting; a retry would send the diagnosis twice.
           max_retries: 0
+          # Serverless "auto-optimized retries" retry a failed task even with max_retries 0;
+          # this switches them off for this task (it ran twice on 28 and 30 Nov 2026).
+          disable_auto_optimization: true
           depends_on:
             - task_key: prepare_catalog
             - task_key: ingest_smard

@@ -17,11 +17,12 @@ variables:
   kafka_enabled:
     description: >
       Read the event streams from Kafka (Redpanda) as well as from landing files.
-      Set to "false" before the Redpanda cluster is deleted (P4.7).
-    default: "true"
+      Set to "false" before the Redpanda cluster is deleted (P4.7). Switched to
+      "false" on 20 Dec 2026: the Redpanda trial ends ~23 Dec, streams now land as files.
+    default: "false"
   stream_transport:
     description: How the meter replay job sends events, kafka or file (P4.7)
-    default: kafka
+    default: file
   # P5.5 ------------------------------------------------------------------------
   warehouse_id:
     description: SQL warehouse the dbt task runs on (Free Edition has exactly one)
